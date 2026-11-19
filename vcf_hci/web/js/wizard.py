@@ -12,6 +12,9 @@ JS_WIZARD = r"""
   ];
   var wizardRenderedStep = -1;
   var wizardReady = false;
+  var wizardMtatDefaultLoading = false;
+  var wizardMtatDefaultLoaded = false;
+  var wizardMtatEngineChanged = false;
   var wizardStep = 0;
   var wizardReached = 0;
   var wizardBusy = false;
@@ -21,6 +24,9 @@ JS_WIZARD = r"""
   var wizardLastStep = 5;
   var wizardHclStep = 3;
   var wizardRoPin = '';
+  var wizardOpsPin = '';
+  var wizardOpsTrustEndpoint = '';
+  var wizardOpsReviewed = null;
   var wizardRoContext = '';
   var wizardRoReviewed = null;
   var wizardJumpKey = '';
@@ -102,9 +108,19 @@ JS_WIZARD = r"""
       }
     }
     var hideManual = inWizard && useBmc;
+    if (inWizard) wizEl('credentialsCard').hidden = !scope.vcfr || scope.esxi || hideManual;
     wizEl('sameCredsChk').parentElement.hidden = hideManual;
     wizEl('sharedCreds').hidden = hideManual;
     wizEl('perHostCreds').hidden = hideManual;
+    ['usernameInput', 'passwordInput'].forEach(function(id) {
+      var field = wizEl(id);
+      if (!field) return;
+      field.disabled = hideManual;
+      field.required = !hideManual && id === 'passwordInput' && wizOn('sameCredsChk');
+      var group = field.closest('.clr-form-group');
+      if (group && id === 'passwordInput') group.hidden = hideManual;
+    });
+    wizEl('perHostRows').querySelectorAll('input').forEach(function(field) { field.disabled = hideManual; });
     var savedJump = enabled && wizardJumpProfiles.length > 0;
     wizEl('wizardJumpSavedRow').hidden = !savedJump;
     if (wizardJumpSavedChoice === null) wizEl('wizardJumpUseSaved').checked = savedJump;
@@ -212,10 +228,22 @@ JS_WIZARD = r"""
     wizEl('wizardMtatUpstreamOptions').hidden = !scope.mtatUpstream || !scope.mtatLive;
     wizEl('wizMtatSource').disabled = scope.mtatUpstream && !scope.mtatLive;
     wizEl('wizMtatUpstreamDiscover').hidden = !scope.mtatLive;
-    wizEl('wizMtatClusters').hidden = !scope.mtatLive;
+    wizEl('wizMtatClusters').hidden = true;
+    wizEl('wizMtatClusterChoices').hidden = !scope.mtatLive;
+    wizEl('wizMtatClustersAll').hidden = !scope.mtatLive;
     wizEl('wizardOpsBlock').hidden = !scope.mtatLive || scope.mtatVcenter;
     wizEl('wizMtatRangeHint').textContent = scope.mtatVcenter ? 'Historical windows require retained Level 2 or higher statistics. The most detailed available history is selected automatically; real-time is the fallback.' : 'History is read from VCF Operations retention. A real-time snapshot uses its latest available sample. VM eligibility is not assessed.';
     wizEl('wizardEsxiDiscover').hidden = !scope.esxi;
+    var inventoryScope = wizEl('wizardClusterBlock');
+    if (!wizEl('wizardInventoryScopeDetails')) {
+      var details = document.createElement('details'); details.id = 'wizardInventoryScopeDetails';
+      var summary = document.createElement('summary'); summary.textContent = 'Inventory scope (vCenter only)';
+      inventoryScope.before(details); details.append(summary);
+      var note = document.createElement('p'); note.className = 'clr-hint'; note.textContent = 'Inventory reads vCenter directly. Its scope is separate from MTAT: Operations cluster IDs cannot scope vCenter Inventory. Discover Inventory clusters here when Inventory is selected.';
+      details.append(note, inventoryScope);
+    }
+    wizEl('wizardInventoryScopeDetails').open = !scope.mtatUpstream;
+    wizEl('wizardInventoryScopeDetails').hidden = !(scope.vinv || (scope.mtatVcenter && !scope.mtatUpstream));
     wizEl('wizardClusterBlock').hidden = !(scope.vinv || (scope.mtatVcenter && !scope.mtatUpstream));
     wizEl('wizardHclSkip').hidden = wizardHclNeeded();
     wizEl('wizardHclActive').hidden = !wizardHclNeeded();
@@ -232,9 +260,51 @@ JS_WIZARD = r"""
     }
     wizEl('wizardJumpSetup').hidden = !scope.jump;
   }
+  function wizardMtatVersionKey(version) {
+    return String(version || '').match(/\d+|[A-Za-z]+/g) || ['0'];
+  }
+  function wizardMtatCompareVersion(left, right) {
+    var a = wizardMtatVersionKey(left), b = wizardMtatVersionKey(right);
+    for (var i = 0; i < Math.max(a.length, b.length); i++) {
+      var x = a[i] || '0', y = b[i] || '0';
+      var xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
+      var order = xn && yn ? Number(x) - Number(y) : xn !== yn ? (xn ? 1 : -1) : x.localeCompare(y, undefined, {sensitivity:'base'});
+      if (order) return order;
+    }
+    return 0;
+  }
+  async function loadNewestMtatEngine() {
+    if (wizardMtatDefaultLoading || wizardMtatDefaultLoaded || location.hash !== '#scan-wizard') return;
+    wizardMtatDefaultLoading = true;
+    var engine = wizEl('wizMtatEngine');
+    try {
+      var catalog = await get('/api/plugins');
+      var packages = catalog && catalog.mtat && catalog.mtat.packages;
+      var available = (packages && packages.installations || []).filter(function (item) {
+        return item.integration === 'vcfr-mtat/1' && item.folder;
+      }).sort(function (a, b) { return wizardMtatCompareVersion(b.version, a.version) || String(b.folder).localeCompare(String(a.folder)); });
+      if (!available.length) { wizardMtatDefaultLoaded = true; return; }
+      var newest = available[0];
+      var preferredFolder = '';
+      try { preferredFolder = localStorage.getItem('vcfr.mtat.engine.folder') || ''; } catch (ignore) { /* Optional preference. */ }
+      var preferred = available.find(function (item) { return item.folder === preferredFolder; });
+      var selected = preferred || newest;
+      var option = Array.from(engine.options).find(function (item) { return item.value === 'upstream'; });
+      if (option) option.textContent = 'Installed MTAT ' + selected.version;
+      if (wizardMtatEngineChanged) { wizardMtatDefaultLoaded = true; return; }
+      var activation = await postJsonOk('/api/plugins/mtat/upstream/activate', {folder:selected.folder});
+      if (!activation || activation.active !== true) throw new Error('The selected installed MTAT package could not be activated.');
+      engine.value = 'upstream';
+      engine.dispatchEvent(new Event('change', {bubbles:true}));
+      wizEl('wizMtatUpstreamStatus').textContent = (preferred ? 'Loaded the MTAT version selected in Plugins: ' : 'Loaded newest installed MTAT engine: ') + selected.version + '. Choose the source and connect to discover clusters.';
+      wizardMtatDefaultLoaded = true;
+    } catch (error) {
+      wizEl('wizMtatUpstreamStatus').textContent = 'Could not load the newest installed MTAT engine: ' + (error.message || 'Check Plugins.');
+    } finally { wizardMtatDefaultLoading = false; }
+  }
   function syncWizardLayout(section) {
     if (!wizardReady) return;
-    if (section === 'scan-wizard') wizardVisited = true;
+    if (section === 'scan-wizard') { wizardVisited = true; loadNewestMtatEngine(); }
     var resume = wizEl('wizardResume');
     if (resume) resume.hidden = !wizardVisited || ['credential-vault', 'advanced-configuration'].indexOf(section) < 0;
     wizardMounts.forEach(function(item) {
@@ -429,8 +499,10 @@ JS_WIZARD = r"""
     var scope = wizardScope();
     if (step === 0 && !(scope.vcfr || scope.vinv || scope.mtat || scope.vdt || scope.quick)) return 'Select at least one discovery or diagnostic tool to continue.';
     if (step === 1) {
+      applyWizardSavedDefaults();
+      if (scope.mtatLive && !scope.mtatVcenter && wizOn('wizOpsVerifyTls') && wizardOpsTrustEndpoint !== wizardOpsEndpointOrigin()) return wizardFieldError('wizOpsReviewCert', 'Review and explicitly trust the Operations TLS certificate before continuing.');
       if ((scope.vault || scope.jump) && (!_vaultState.unlocked || wizEl('useVaultChk').disabled)) return 'Create or unlock the credential vault before using it.';
-      if (scope.vcfr && !scope.esxi && !wizEl('useVaultChk').checked && wizEl('sameCredsChk').checked && !wizEl('passwordInput').value.trim()) return wizardFieldError('passwordInput', 'Enter the BMC password, or turn on the credential vault.');
+      if (scope.vcfr && !scope.esxi && !wizOn('wizardBmcUseSaved') && !wizEl('useVaultChk').checked && wizEl('sameCredsChk').checked && !wizEl('passwordInput').value.trim()) return wizardFieldError('passwordInput', 'Enter the BMC password, or turn on the credential vault.');
       if (scope.esxi && (!wizEl('wizEsxiHost').value.trim() || !wizEl('wizEsxiKey').value.trim() || !wizEl('wizEsxiBmcUser').value.trim() || !wizEl('wizEsxiBmcPass').value)) return 'Enter one ESXi address, its reviewed public host key, and separate BMC credentials.';
       if (scope.esxi && !wizEl('wizEsxiUser').value.trim()) return wizardFieldError('wizEsxiUser', 'Enter the ESXi SSH username.');
       if (scope.esxi && !wizEl('wizEsxiPass').value.trim()) return wizardFieldError('wizEsxiPass', 'Enter the ESXi SSH password.');
@@ -596,7 +668,7 @@ JS_WIZARD = r"""
     var body;
     if (source === 'operations-rest') {
       body = {source_kind:source, endpoint:wizEl('wizOpsEndpoint').value.trim(), username:wizEl('wizOpsUser').value.trim(),
-        password:wizEl('wizOpsPass').value, auth_source:wizEl('wizOpsAuthSource').value.trim(),
+        password:wizEl('wizOpsPass').value, auth_source:wizEl('wizOpsAuthSource').value.trim(), certificate_pin:wizardOpsPin,
         cluster:wizEl('wizOpsCluster').value.trim(), verify_tls:wizOn('wizOpsVerifyTls'), acknowledged:true};
       if (typeof pluginCredentials !== 'undefined' && pluginCredentials.active('wizOps')) body = pluginCredentials.payload('wizOps', body);
     } else {
@@ -1222,14 +1294,55 @@ JS_WIZARD = r"""
       if (typeof refreshJumpHosts === 'function') refreshJumpHosts();
     }).catch(function(error) { wizEl('wizardJumpStatus').textContent = error.message || 'Could not save the jump host.'; });
   });
+  function wizardOpsEndpointOrigin() {
+    var raw = wizEl('wizOpsEndpoint').value.trim();
+    if (!raw) return '';
+    try { var url = new URL(raw.indexOf('://') < 0 ? 'https://' + raw : raw); return url.protocol === 'https:' ? url.origin : ''; }
+    catch (error) { return ''; }
+  }
+  function clearWizardOpsTrust() {
+    wizardOpsPin = ''; wizardOpsTrustEndpoint = ''; wizardOpsReviewed = null;
+    wizEl('wizOpsCertReview').hidden = true;
+    wizEl('wizOpsCertStatus').textContent = 'Review and trust this endpoint certificate before continuing when verification is enabled.';
+  }
+  wizEl('wizOpsVerifyTls').addEventListener('change', function () {
+    wizEl('wizOpsCertTrustBlock').hidden = !this.checked;
+    if (!this.checked) clearWizardOpsTrust();
+  });
+  ['wizOpsEndpoint','wizOpsSavedInstance'].forEach(function (id) { if (wizEl(id)) wizEl(id).addEventListener('change', clearWizardOpsTrust); });
+  wizEl('wizOpsReviewCert').addEventListener('click', async function () {
+    var endpoint = wizardOpsEndpointOrigin(), button = this;
+    wizardOpsReviewed = null; wizEl('wizOpsCertReview').hidden = true; button.disabled = true;
+    try {
+      if (!endpoint) throw new Error('Enter a valid HTTPS Operations endpoint first.');
+      var target = new URL(endpoint);
+      var response = await getJson('/api/inspect-cert?host=' + encodeURIComponent(target.hostname.replace(/^\[|\]$/g, '')) + '&port=' + encodeURIComponent(target.port || '443'));
+      if (endpoint !== wizardOpsEndpointOrigin()) return;
+      var data = response.data, pin = String(data.sha256_raw || data.sha256 || '').replace(/:/g, '').toUpperCase();
+      if (response.status !== 200 || !data.reachable || !/^[A-F0-9]{64}$/.test(pin)) throw new Error('Certificate inspection failed. Check the Operations hostname and HTTPS port.');
+      wizardOpsReviewed = {endpoint:endpoint, pin:pin};
+      wizEl('wizOpsCertDetails').textContent = 'Endpoint: ' + endpoint + '\nSubject: ' + (data.subject_cn || 'Unknown') + '\nIssuer: ' + (data.issuer_cn || 'Unknown') + '\nExpires: ' + (data.not_after || 'Unknown') + '\nSHA-256: ' + pin;
+      wizEl('wizOpsCertReview').hidden = false; wizEl('wizOpsCertStatus').textContent = 'Certificate inspected. Trust is unchanged until you accept.';
+    } catch (error) { wizEl('wizOpsCertStatus').textContent = error.message || 'Certificate inspection failed.'; }
+    finally { button.disabled = false; }
+  });
+  wizEl('wizOpsTrustCert').addEventListener('click', function () {
+    if (!wizardOpsReviewed || wizardOpsReviewed.endpoint !== wizardOpsEndpointOrigin()) return;
+    wizardOpsPin = wizardOpsReviewed.pin; wizardOpsTrustEndpoint = wizardOpsReviewed.endpoint; wizardOpsReviewed = null;
+    wizEl('wizOpsCertReview').hidden = true; wizEl('wizOpsCertStatus').textContent = 'Operations certificate trusted for this wizard run.';
+  });
+  wizEl('wizOpsCancelCert').addEventListener('click', function () { wizardOpsReviewed = null; wizEl('wizOpsCertReview').hidden = true; wizEl('wizOpsCertStatus').textContent = 'Review cancelled. Certificate trust is unchanged.'; });
   wizardReady = true;
+  if (location.hash === '#scan-wizard') setTimeout(loadNewestMtatEngine, 0);
   ['wizMtatEngine','wizMtatMode'].forEach(function (id) {
     wizEl(id).addEventListener('change', function () {
+      if (id === 'wizMtatEngine') wizardMtatEngineChanged = true;
       wizardWindowProbeGeneration += 1; wizardWindowProbePending = false;
       syncScopeControls();
       if (wizardScope().mtatUpstream) mtatUpstream.describe().catch(function (error) { wizEl('wizMtatUpstreamStatus').textContent = error.message; });
     });
   });
+  ['wizOpsEndpoint','wizOpsUser','wizOpsPass','wizOpsAuthSource'].forEach(function (id) { wizEl(id).addEventListener('change', clearWizardOpsTrust); });
   ['wizMtatSource','wizRoEndpoint','wizRoUser','wizRoPass','wizOpsEndpoint','wizOpsUser','wizOpsPass','wizVerifyTls','wizOpsVerifyTls'].forEach(function (id) {
     wizEl(id).addEventListener('change', function () { mtatUpstream.reset(); });
   });

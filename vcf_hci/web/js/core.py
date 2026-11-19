@@ -53,7 +53,7 @@ JS_CORE = """
     var name = window.location.hash.slice(1);
     var section = document.getElementById(name);
     if (!section || !section.hasAttribute('data-app-section')) {
-      name = 'scanner';
+      name = 'scan-wizard';
       section = document.getElementById(name);
     }
     if (typeof syncWizardLayout === 'function') syncWizardLayout(name);

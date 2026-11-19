@@ -96,6 +96,26 @@ The MTAT web view is organized as a 3-step Clarity workflow (`1. Source & Connec
 2. **2. Baseline Assessment** — Select the **Target Cluster Scope**, choose one or more **Evaluation Metrics Range** profiles (`Real-Time Snapshot`, `Past 24 Hours (Avg Rollup)`, `Past 7 Days (Avg Rollup)`, `Past 30 Days (Avg Rollup)`, or a custom UTC history window), and run **Analyze Selection Profile** (or **Preflight**).
 3. **3. Sizing & Savings** — Review cluster and per-host NVMe Memory Tiering projections across target tiering ratios (`25% (4:1 DRAM:NVMe)`, `50% (2:1 DRAM:NVMe)`, and `100% (1:1 DRAM:NVMe)`) along with VM `DRAM_Only` pinning exclusions.
 
+## Saving and exporting a completed assessment
+
+Choose the engine at the top of the MTAT page. Embedded MTAT and the installed
+upstream plugin have separate workspaces and datasets. Operations workbook inputs
+appear only when that source is selected; the upstream offline import form appears
+when **Offline files / workbook** is selected.
+
+After an embedded assessment completes, use **Save scan** to write its HTML report,
+CSV/metadata ZIP and provenance manifest on this workstation. The output folder is
+optional; leaving it blank uses the default scan output folder. Save before
+starting another assessment or restarting the application: embedded job results
+are held in the current server session.
+
+**Download HTML report** creates an offline report containing aggregate workload
+graphs, qualification results, sizing for all three ratios and host/VM tables for
+every collected range. The ZIP includes the same report as `report.html`, plus
+`assessment.json` and the existing CSVs and manifest. Graphs show range aggregates,
+not individual performance samples. Browser download failures appear beside the
+save/export controls. Upstream export status also appears beside its download button.
+
 ## Multi-range evaluation and 24-hour interval selection
 
 For vCenter assessments, Step 2 provides multi-select checkboxes for **Real-Time Snapshot**, **Past 24 Hours (Avg Rollup)**, **Past 7 Days (Avg Rollup)**, and **Past 30 Days (Avg Rollup)**, plus a **Select All** / **Deselect All** toggle. When multiple ranges are selected, a single **Analyze Selection Profile** job collects each requested range in sequence, retains the longest historical rollup as the primary baseline range for single-range `hosts.csv` and `vms.csv` exports, and combines all analyzed ranges into `hosts_history.csv`, `vms_history.csv`, `matrix.csv`, and `export.zip`.

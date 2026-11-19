@@ -58,10 +58,11 @@ JS_PLUGINS = """
           var result = await post('/api/plugins/mtat/upstream/activate', request);
           if (result.error) throw new Error(typeof result.error === 'string' ? result.error : result.error.message);
           mtatUpstreamActiveFolder = runtimeSelect.value;
+          try { localStorage.setItem('vcfr.mtat.engine.folder', runtimeSelect.value); } catch (ignore) { /* Default to newest when browser storage is unavailable. */ }
           if (result.workspace_id) { try { localStorage.setItem('vcfr.mtat.workspace', result.workspace_id); } catch (ignore) { /* retain only this session */ } }
           document.dispatchEvent(new CustomEvent('mtat-upstream-activated', {detail:{folder:runtimeSelect.value}}));
           var catalog = await get('/api/plugins'); renderMtatCatalog(catalog.mtat);
-          packageStatus.textContent = 'Upstream engine active for this session. Select Installed upstream plugin in the wizard, or open the MTAT workspace.';
+          packageStatus.textContent = 'Upstream engine selected. The wizard will keep using this version until you choose another here.';
         } catch (error) { packageStatus.textContent = error.message; }
         finally { activate.disabled = !runtimeSelect.value; }
       });
@@ -90,7 +91,7 @@ JS_PLUGINS = """
           if (!response.ok) throw new Error(result.error || 'MTAT package installation failed.');
           var catalog = await get('/api/plugins');
           renderMtatCatalog(catalog.mtat);
-          packageStatus.textContent = (result.installed.already_installed ? 'Already installed. ' : 'Installed. ') + 'SHA-256: ' + result.installed.archive_sha256 + '. The wizard continues to use the embedded engine.';
+          packageStatus.textContent = (result.installed.already_installed ? 'Already installed. ' : 'Installed. ') + 'SHA-256: ' + result.installed.archive_sha256 + '. The wizard will select the newest compatible installed engine by default.';
         } catch (error) { packageStatus.textContent = error.message; }
         finally { packageInput.dataset.busy = 'false'; packageInput.value = ''; packageInput.disabled = packageInput.dataset.allowed !== 'true'; install.disabled = true; }
       });
@@ -112,14 +113,18 @@ JS_PLUGINS = """
     packageInput.disabled = !packages.install_allowed || packageInput.dataset.busy === 'true';
     var packageList = document.getElementById('mtatPluginPackages'); packageList.replaceChildren();
     var runtimeSelect = document.getElementById('mtatPluginVersion'), priorRuntime = runtimeSelect.value; runtimeSelect.replaceChildren();
-    packages.installations.forEach(function (item) {
+    packages.installations.slice().sort(function(a,b) { return String(b.version).localeCompare(String(a.version), undefined, {numeric:true, sensitivity:'base'}) || String(b.folder).localeCompare(String(a.folder)); }).forEach(function (item) {
       var row = document.createElement('li'); row.textContent = item.version + ' · source ' + item.source_build + (mtatUpstreamActiveFolder === item.folder ? ' · active for this session' : ' · installed, inactive'); packageList.append(row);
       if (item.integration === 'vcfr-mtat/1') runtimeSelect.add(new Option(item.version + ' · ' + item.source_build, item.folder));
     });
-    if (Array.from(runtimeSelect.options).some(function (option) { return option.value === priorRuntime; })) runtimeSelect.value = priorRuntime;
+    var preferredRuntime = '';
+    try { preferredRuntime = localStorage.getItem('vcfr.mtat.engine.folder') || ''; } catch (ignore) { /* Optional preference. */ }
+    if (Array.from(runtimeSelect.options).some(function (option) { return option.value === preferredRuntime; })) runtimeSelect.value = preferredRuntime;
+    else if (Array.from(runtimeSelect.options).some(function (option) { return option.value === priorRuntime; })) runtimeSelect.value = priorRuntime;
+    else if (runtimeSelect.options.length) runtimeSelect.selectedIndex = 0;
     document.getElementById('mtatPluginActivate').disabled = !runtimeSelect.value || packages.install_allowed === false;
     document.getElementById('mtatPluginDeactivate').disabled = !mtatUpstreamActiveFolder;
-    document.getElementById('mtatPluginStatus').textContent = (packages.installations.length ? 'Upstream packages installed. ' : 'No upstream package installed. ') + (mtatUpstreamActiveFolder ? 'An upstream engine is active for this session. The wizard engine selector chooses which engine collects.' : 'The wizard uses the embedded MTAT engine until you activate a compatible upstream package and select it.') + (packages.invalid_installations ? ' Some installed packages failed integrity checks.' : '');
+    document.getElementById('mtatPluginStatus').textContent = (packages.installations.length ? 'Upstream packages installed. ' : 'No upstream package installed. ') + (packages.installations.length ? 'The wizard uses the newest compatible installed engine by default. Activate a specific version here to make it the saved preference.' : 'The wizard uses embedded MTAT 3.2 because no compatible upstream package is installed.') + (packages.invalid_installations ? ' Some installed packages failed integrity checks.' : '');
   }
   renderMtatCatalog(__MTAT_DEFAULT_CATALOG__);
 

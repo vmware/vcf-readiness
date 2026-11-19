@@ -32,6 +32,7 @@ from vcf_hci.plugins.mtat.reporting import (
     select_primary_assessment,
 )
 from vcf_hci.plugins.mtat.sources.base import CollectionRequest
+from vcf_hci.report.mtat_panel import render_mtat_panel, standalone_report
 from vcf_hci.web.export_api import _ApiMixinBase
 from vcf_hci.web.plugin_credentials import resolve_plugin_credentials
 
@@ -133,6 +134,7 @@ def status_payload(job: dict) -> dict:
     if job.get("stage") == "done":
         payload["links"] = {
             "zip": "/api/plugins/mtat/jobs/%s/export.zip" % job["id"],
+            "html": "/api/plugins/mtat/jobs/%s/report.html" % job["id"],
             "matrix": "/api/plugins/mtat/jobs/%s/matrix.csv" % job["id"],
             "hosts": "/api/plugins/mtat/jobs/%s/hosts.csv" % job["id"],
             "vms": "/api/plugins/mtat/jobs/%s/vms.csv" % job["id"],
@@ -173,6 +175,8 @@ def export_zip(
         "hosts_history.csv": hosts_history_csv.encode("utf-8"),
         "vms_history.csv": vms_history_csv.encode("utf-8"),
         "manifest.json": manifest,
+        "report.html": standalone_report(render_mtat_panel(all_assessments)).encode("utf-8"),
+        "assessment.json": json.dumps(build_report_payload(all_assessments), indent=2, allow_nan=False).encode("utf-8"),
         "matrix.csv": render_matrix_csv(all_assessments).encode("utf-8"),
     }
     buffer = BytesIO()
@@ -197,7 +201,7 @@ class MtatApiMixin(_ApiMixinBase):
         session = self._current_session() or ""
         job = getattr(self.server, "mtat_job", None)
         if not session or not job or job.get("id") != job_id or job.get("session") != session:
-            self._send_json({"error": "Not found"}, 404, extra_headers=_NO_STORE)
+            self._send_json({"error": "This assessment is unavailable in this browser session. Save completed results before starting another scan or restarting the app."}, 404, extra_headers=_NO_STORE)
             return None
         return job
 
@@ -585,12 +589,19 @@ class MtatApiMixin(_ApiMixinBase):
         assessment = job["assessment"]
         assessments = tuple(job.get("assessments") or (assessment,))
         endpoint_label = str(job.get("endpoint_label") or "")
-        if suffix == "/export.zip":
-            self._mtat_bytes(
-                export_zip(assessment, TOOL_VERSION, assessments),
-                "application/zip",
-                "experimental-mtat-export.zip",
-            )
+        if suffix in ("/report.html", "/export.zip"):
+            try:
+                if suffix == "/report.html":
+                    content = standalone_report(render_mtat_panel(assessments)).encode("utf-8")
+                    content_type, filename = "text/html; charset=utf-8", "experimental-mtat-report.html"
+                else:
+                    content = export_zip(assessment, TOOL_VERSION, assessments)
+                    content_type, filename = "application/zip", "experimental-mtat-export.zip"
+            except Exception:
+                logger.exception("MTAT export generation failed")
+                self._send_json({"error": "Could not generate the MTAT export. Results remain in this session; see the server log for details."}, 500, extra_headers=_NO_STORE)
+                return
+            self._mtat_bytes(content, content_type, filename)
             return
         names = {
             "/hosts.csv": ("experimental-hosts.csv", render_hosts(assessment), "text/csv; charset=utf-8"),

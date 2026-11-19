@@ -12,6 +12,7 @@ MTAT_PANEL = """
   <div class="alert alert-info" id="mtatIntroduction">__INTRO__</div>
   <p id="mtatBanner" class="alert alert-warning" role="status">Experimental workload assessment. Validate against MTAT 3.2 before sizing or deployment decisions.</p>
   <p id="mtatEnablement"></p>
+  <div class="clr-form-group"><label for="mtatPageEngine">MTAT engine</label><select class="clr-select" id="mtatPageEngine"><option value="embedded">Embedded MTAT 3.2</option><option value="upstream">Installed upstream plugin (MTAT 3.3)</option></select></div>
   <div id="mtatWorkflow" class="mtat-workflow" data-active-step="0">
     <nav id="mtatStepper" class="workflow-steps mtat-stepper" aria-label="MTAT assessment steps">
       <ol>
@@ -44,7 +45,7 @@ MTAT_PANEL = """
               <p id="mtatPinStatus" class="clr-hint" role="status">No certificate pinned. Verify TLS uses the system trust store.</p>
               <div id="mtatCertReview" hidden><pre id="mtatCertDetails" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p class="clr-hint">This first-use observation does not prove identity. Confirm the SHA-256 fingerprint through a trusted channel before accepting. Trust applies only to this vCenter endpoint in this page; changing the endpoint or reloading requires review again.</p><button type="button" class="btn btn-outline" id="mtatAcceptPin">Trust this SHA-256 fingerprint</button></div>
             </div>
-            <div id="mtatWorkbookSection" class="mtat-workbook-section mt-half">
+            <div id="mtatWorkbookSection" hidden class="mtat-workbook-section mt-half">
               <h3>Workbook import</h3>
               <p id="mtatWorkbookHelp" class="clr-hint">For Operations workbook source only. Choose an .xlsx file up to 32 MiB; auto detects its memory unit.</p>
               <div class="form-grid">
@@ -107,6 +108,14 @@ MTAT_PANEL = """
 
       <p id="mtatProgress" role="status" aria-live="polite"></p>
       <div id="mtatResults"></div>
+      <div class="card" id="mtatSaveControls" hidden><div class="card-body">
+        <h2>Save completed scan</h2>
+        <p>Save the HTML report, workload data and ZIP on this workstation. The HTML report opens offline with graphs, sizing and telemetry tables.</p>
+        <label for="mtatSaveDir">Output folder (optional)</label><input class="clr-input" id="mtatSaveDir" placeholder="Default scan output folder">
+        <button type="button" class="btn btn-primary" id="mtatSaveScan">Save scan</button>
+        <a class="btn btn-outline" id="mtatExportHtml" href="#">Download HTML report</a>
+        <p id="mtatExportStatus" role="status" aria-live="polite"></p>
+      </div></div>
 
       <div id="mtatBaselineReport" hidden>
         <div class="card mtat-report-card" id="mtatChecklistCard"><div class="card-body">

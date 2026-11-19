@@ -49,10 +49,10 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
   {appearance_controls_html("scannerDensity")}
 </header>
 <nav class="scanner-subnav" aria-label="Scanner navigation">
-  <a href="#scanner" data-section-link="scanner" aria-current="page">Scanner</a>
+  <a href="#scan-wizard" data-section-link="scan-wizard" aria-current="page">Scan Wizard</a>
   <a href="#scan-library" data-section-link="scan-library">Scan Library</a>
   <a href="#credential-vault" data-section-link="credential-vault">Credential Vault</a>
-  <a href="#scan-wizard" data-section-link="scan-wizard">Scan Wizard</a>
+  <a href="#scanner" data-section-link="scanner">Scanner</a>
   <a href="#advanced-configuration" data-section-link="advanced-configuration">Advanced Configuration</a>
 {VDT_NAV}
 </nav>
@@ -72,7 +72,7 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
     <strong>⚠ Running as Root / Superuser:</strong> Root privileges are not required for Redfish BMC connections. Default report folder set to: <code id="rootBannerPath"></code>
   </div>
 
-  <section id="scanner" data-app-section aria-labelledby="scannerHeading">
+  <section id="scanner" data-app-section aria-labelledby="scannerHeading" hidden>
   <h1 id="scannerHeading" class="section-heading" tabindex="-1">Scanner</h1>
   <!-- ── 2. Discovery ────────────────────────────────────────────────────── -->
   <div class="card" id="discoveryCard">

@@ -191,6 +191,10 @@ JS_MTAT = r"""
 
   function updateHistoryControls() {
     var vcenter = source.value === "vcenter";
+    var workbook = source.value === "operations-xlsx";
+    document.getElementById("mtatWorkbookSection").hidden = !workbook;
+    ["mtatEndpointGroup", "mtatUsernameGroup", "mtatPasswordGroup"].forEach(function (id) { document.getElementById(id).hidden = workbook; });
+    document.getElementById("mtatVerifyTls").closest(".clr-check-row").hidden = workbook;
     var checkedSpecs = getCheckedRangeSpecs();
     var onlyRealtime = vcenter && (multiRangeMode ? (checkedSpecs.length === 1 && checkedSpecs[0].key === "realtime") : historyRange.value === "realtime");
     document.getElementById("mtatHistoryRangeGroup").hidden = !vcenter;
@@ -788,6 +792,8 @@ JS_MTAT = r"""
   function renderReport(data, jobId) {
     currentLinks = data.links || null;
     currentJobId = jobId || "";
+    document.getElementById("mtatSaveControls").hidden = false;
+    document.getElementById("mtatExportHtml").href = (data.links || {}).html || "/api/plugins/mtat/jobs/" + jobId + "/report.html";
     if (data.links) {
       var link = document.createElement("a");
       link.href = data.links.zip || ("/api/plugins/mtat/jobs/" + jobId + "/export.zip");
@@ -903,6 +909,40 @@ JS_MTAT = r"""
         markStepComplete(0, true);
       }
     }).catch(failure);
+  });
+
+  document.getElementById("mtatSaveScan").addEventListener("click", async function () {
+    var button = this, status = document.getElementById("mtatExportStatus");
+    if (!currentJobId) { status.textContent = "Complete an assessment before saving."; return; }
+    button.disabled = true; status.textContent = "Saving scan…";
+    try {
+      var result = await post("/api/wizard/artifacts", {mtat_job_id:currentJobId, output_dir:document.getElementById("mtatSaveDir").value.trim()});
+      if (!result.ok || !result.data.ok) throw new Error(result.data.error || "Could not save the scan.");
+      status.textContent = "Scan saved to " + result.data.outdir;
+    } catch (error) { status.textContent = error.message || "Could not save the scan."; }
+    finally { button.disabled = false; }
+  });
+  document.getElementById("mtatWorkflow").addEventListener("click", async function (event) {
+    var link = event.target.closest('a[href^="/api/plugins/mtat/jobs/"]');
+    if (!link) return;
+    event.preventDefault();
+    var status = document.getElementById("mtatExportStatus");
+    status.textContent = "Preparing download…";
+    try {
+      var response = await fetch(link.href, {credentials:"same-origin"});
+      if (!response.ok) {
+        var detail = await response.json().catch(function () { return {}; });
+        throw new Error(detail.error || "Download failed (HTTP " + response.status + ").");
+      }
+      var blob = await response.blob();
+      var url = URL.createObjectURL(blob), download = document.createElement("a");
+      var match = (response.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/);
+      download.href = url; download.download = match ? match[1] : link.href.split("/").pop();
+      document.body.appendChild(download); download.click(); download.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      status.textContent = "Download requested. Check your browser downloads.";
+    } catch (error) { status.textContent = "Export failed: " + error.message + " Save completed results before starting another scan or restarting the app."; }
+    status.scrollIntoView({block:"nearest"});
   });
 
   document.getElementById("mtatCancel").addEventListener("click", function () {

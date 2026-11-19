@@ -10,7 +10,7 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
     admin_picker = service_picker("wizAdmin", "scan-wizard", "wizAdminEndpoint", "wizAdminUser", "wizAdminPass", "", "", "administrator")
     ops_picker = service_picker("wizOps", "scan-wizard", "wizOpsEndpoint", "wizOpsUser", "wizOpsPass", "wizOpsSource")
     return f'''
-  <section id="scan-wizard" data-app-section aria-labelledby="wizardHeading" hidden>
+  <section id="scan-wizard" data-app-section aria-labelledby="wizardHeading">
     <h1 id="wizardHeading" class="section-heading" tabindex="-1">Scan Wizard</h1>
     <p class="text-muted">Choose what to collect, enter only the credentials that choice needs, then discover hosts before anything runs.</p>
     <div class="workflow">
@@ -123,12 +123,12 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
         <div data-wizard-panel="1" hidden>
           <h2 tabindex="-1">Credentials</h2>
           <p class="text-muted">Only the accounts for the tools you selected are shown. Passwords stay out of the review step.</p>
-          <div id="wizardAccessSlot"></div>
           <div id="wizardBmcSavedRow" class="clr-check-row" hidden>
             <input type="checkbox" id="wizardBmcUseSaved">
             <label for="wizardBmcUseSaved">Use saved BMC credentials</label>
             <p class="clr-hint">Saved credentials are matched to the hosts selected in Discovery. Hosts without a matching entry need credentials before scanning.</p>
           </div>
+          <div id="wizardAccessSlot"></div>
           <div id="wizardEsxiCreds" hidden>
             <h3>ESXi SSH — Dell preview</h3>
             <p>One selected Dell host with an existing USB BMC network. Collection uses the inventory-lite profile.</p>
@@ -146,7 +146,7 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
           </div>
           <div id="wizardMtatSourceBlock">
             <label class="clr-control-label" for="wizMtatEngine">MTAT engine</label>
-            <select class="clr-select" id="wizMtatEngine"><option value="embedded">Embedded MTAT 3.2</option><option value="upstream">Installed upstream plugin</option></select>
+            <select class="clr-select" id="wizMtatEngine"><option value="embedded">Embedded MTAT 3.2</option><option value="upstream">Installed upstream MTAT</option></select>
             <div id="wizardMtatModeBlock" hidden>
               <label class="clr-control-label" for="wizMtatMode">Upstream workflow</label>
               <select class="clr-select" id="wizMtatMode"><option value="live">Collect live</option><option value="import">Import offline files</option><option value="saved">Open saved dataset</option></select>
@@ -208,6 +208,11 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
             </div>
             <label for="wizOpsAuthSource">Authentication source (optional)</label><input class="clr-input" id="wizOpsAuthSource" autocomplete="off">
             <div class="clr-check-row"><input type="checkbox" id="wizOpsVerifyTls" checked><label for="wizOpsVerifyTls">Verify the Operations TLS certificate</label></div>
+            <div id="wizOpsCertTrustBlock">
+              <button type="button" class="btn btn-outline btn-sm" id="wizOpsReviewCert">Review Operations certificate</button>
+              <p id="wizOpsCertStatus" class="clr-hint" role="status" aria-live="polite">Review and trust this endpoint certificate before continuing when verification is enabled.</p>
+              <div id="wizOpsCertReview" hidden><pre id="wizOpsCertDetails" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>Compare the SHA-256 fingerprint with a trusted source before accepting this first-use certificate.</p><button type="button" class="btn btn-primary" id="wizOpsTrustCert">Trust certificate for this run</button><button type="button" class="btn btn-outline" id="wizOpsCancelCert">Cancel</button></div>
+            </div>
             <label for="wizOpsCluster">Operations cluster name or resource ID (optional)</label><input class="clr-input" id="wizOpsCluster" autocomplete="off">
             <p class="clr-hint">Blank includes all accessible Operations clusters. Operations resource IDs differ from vCenter IDs. Operations currently supplies host metrics; VM eligibility is not assessed.</p>
           </div>
@@ -267,16 +272,19 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
             <ul id="wizEsxiHostList"></ul>
           </div>
           <div id="wizardClusterBlock" hidden>
-            <label class="clr-control-label" for="wizCluster">Cluster</label>
+            <label class="clr-control-label" for="wizCluster">Inventory / embedded MTAT cluster</label>
             <select class="clr-select" id="wizCluster"><option value="">All clusters</option></select>
             <button type="button" class="btn btn-outline btn-sm" id="wizDiscoverClusters">Discover clusters</button>
             <p id="wizClusterStatus" class="clr-hint" role="status">Discover clusters with the read-only account to fill this list.</p>
           </div>
           <div id="wizardMtatUpstreamScope" hidden>
-            <h3>Upstream MTAT scope</h3>
+            <h3>MTAT clusters</h3>
+            <p class="clr-hint">First activate the installed MTAT package in <a href="#plugins">Plugins</a>. This connection uses the source, credentials and certificate settings from Step 2.</p>
             <button type="button" class="btn btn-outline btn-sm" id="wizMtatUpstreamDiscover">Connect and discover MTAT clusters</button>
-            <label class="clr-control-label" for="wizMtatClusters">MTAT clusters</label>
-            <select class="clr-select" id="wizMtatClusters" multiple size="5"></select>
+            <p id="wizMtatClusterHelp" class="clr-hint">Connect to the MTAT source selected in Step 2, then check the clusters to assess. Operations and vCenter discovery both use this list.</p>
+            <button type="button" class="btn btn-outline btn-sm" id="wizMtatClustersAll" disabled>Select all clusters</button>
+            <div id="wizMtatClusterChoices" role="group" aria-label="MTAT clusters" aria-describedby="wizMtatClusterHelp"><p>Connect to discover available clusters.</p></div>
+            <select id="wizMtatClusters" multiple hidden aria-hidden="true" tabindex="-1"></select>
             <p class="clr-hint" id="wizMtatUpstreamStatus" role="status">This scope is independent of the Inventory cluster and hardware targets.</p>
             <p><a href="#mtat-experimental">Open upstream workspace to import files or choose a saved dataset</a></p>
           </div>

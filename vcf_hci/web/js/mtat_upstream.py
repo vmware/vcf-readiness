@@ -10,7 +10,7 @@ JS_MTAT_UPSTREAM = r"""
       return result;
     }
     function values(id) { return Array.from(el(id).selectedOptions).map(function (item) { return item.value; }).filter(Boolean); }
-    function status(message) { if (el('mtatUpstreamStatus')) el('mtatUpstreamStatus').textContent = message; }
+    function status(message) { ['mtatUpstreamStatus','mtatUpstreamExportStatus'].forEach(function (id) { if (el(id)) el(id).textContent = message; }); }
     function show(value) {
       el('mtatUpstreamOutput').textContent = JSON.stringify(value, null, 2);
       var target = el('mtatUpstreamTables'); target.replaceChildren();
@@ -56,13 +56,36 @@ JS_MTAT_UPSTREAM = r"""
       select.replaceChildren();
       rows.forEach(function (row) { var item = new Option(row.label, row.value); item.selected = selected || false; select.add(item); });
     }
+    function clusterChoices() {
+      var target = el('wizMtatClusterChoices'), select = el('wizMtatClusters');
+      target.replaceChildren();
+      Array.from(select.options).forEach(function (option, index) {
+        var row = document.createElement('div'); row.className = 'clr-check-row';
+        var box = document.createElement('input'); box.type = 'checkbox'; box.id = 'wizMtatClusterChoice' + index;
+        box.checked = option.selected;
+        var label = document.createElement('label'); label.htmlFor = box.id; label.textContent = option.textContent;
+        box.addEventListener('change', function () { option.selected = box.checked; select.dispatchEvent(new Event('change', {bubbles:true})); });
+        row.append(box, label); target.append(row);
+      });
+      el('wizMtatClustersAll').disabled = !select.options.length;
+      if (!select.options.length) target.textContent = 'No MTAT clusters loaded. Activate the upstream package in Plugins, then connect to the selected source.';
+    }
     async function discover(credentials) {
+      chooseOptions(el('wizMtatClusters'), [], false);
+      chooseOptions(el('wizMtatRanges'), [], false);
+      clusterChoices();
+      el('wizMtatUpstreamStatus').textContent = 'Checking the installed MTAT engine…';
       await describe();
+      el('wizMtatUpstreamStatus').textContent = 'Connecting and discovering clusters…';
       var result = await call('connect', credentials);
       var clusters = result.clusters || [];
       chooseOptions(el('wizMtatClusters'), clusters.map(function (row) { return {value:row.Value || row.id || row.key, label:row.Text || row.name || row.Value}; }), clusters.length === 1);
+      clusterChoices();
       el('wizMtatUpstreamStatus').textContent = clusters.length + ' accessible MTAT cluster(s). Select the MTAT scope independently of Inventory.';
-      if (result.failedTargets && result.failedTargets.length) el('wizMtatUpstreamStatus').textContent += ' Some connections failed; review the source permissions.';
+      if (result.failedTargets && result.failedTargets.length) {
+        var hints = {tls_certificate:'Certificate validation failed. Review certificate trust, pin or CA bundle.', authentication_failed:'Authentication failed. Review credentials and the Operations authentication source.', permission_denied:'Access denied. Review inventory and metric read permissions.', invalid_request:'Connection input was rejected. Review the endpoint and credentials.'};
+        el('wizMtatUpstreamStatus').textContent += ' ' + Array.from(new Set(result.failedTargets.map(function (item) { return hints[item.error_code] || 'Connection failed. Review the MTAT source connection diagnostics.'; }))).join(' ');
+      } else if (!clusters.length) el('wizMtatUpstreamStatus').textContent += ' No clusters were returned. Check the selected source and account inventory scope.';
       await ranges();
       return result;
     }
@@ -167,14 +190,16 @@ JS_MTAT_UPSTREAM = r"""
       if (!selectedDataset) throw new Error('Select a dataset first.');
       var sections = ['assessment','analytics','sizing'].filter(function (name) { return el('mtatUpstreamSection-' + name).checked; });
       if (!sections.length) throw new Error('Select at least one report section.');
+      status('Preparing export…');
       var result = await call('export', {dataset:selectedDataset, datasets:values('mtatUpstreamExportDatasets'), format:el('mtatUpstreamFormat').value, table:el('mtatUpstreamCsvTable').value, inputs:inputs(), policy:el('wizMtatPolicy').value,
         sections:sections, obfuscate:el('mtatUpstreamObfuscate').checked});
       var encoded = result.content_base64 || result.content_b64 || result.base64;
+      if (!encoded && !result.content) throw new Error('MTAT returned an empty export. Select a completed dataset and retry.');
       var content = encoded ? Uint8Array.from(atob(encoded), function (character) { return character.charCodeAt(0); }) : (result.content || '');
       var url = URL.createObjectURL(new Blob([content], {type:result.content_type || 'application/octet-stream'}));
-      var link = document.createElement('a'); link.href = url; link.download = result.filename || 'mtat-export'; link.click();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-      status('Upstream export downloaded.');
+      var link = document.createElement('a'); link.href = url; link.download = result.filename || 'mtat-export'; document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      status('Download requested. Check your browser downloads.');
     }
     async function importFiles() {
       await describe();
@@ -211,8 +236,9 @@ JS_MTAT_UPSTREAM = r"""
     }
     function mount() {
       var parent = el('mtat-experimental'); if (!parent || el('mtatUpstreamWorkspace')) return;
-      var card = document.createElement('section'); card.className = 'card'; card.id = 'mtatUpstreamWorkspace';
+      var card = document.createElement('section'); card.hidden = true; card.className = 'card'; card.id = 'mtatUpstreamWorkspace';
       card.innerHTML = '<div class="card-body"><h2>Upstream MTAT workspace</h2><p>Review saved plugin evidence, import offline files, and request upstream calculations. Inputs stay in this browser session; credentials are resolved by VCF-R.</p>' +
+        '<label for="mtatUpstreamSource">Input source</label><select class="clr-select" id="mtatUpstreamSource"><option value="saved">Saved plugin datasets</option><option value="offline">Offline files / workbook</option></select>' +
         '<p id="mtatUpstreamStatus" role="status" aria-live="polite">Activate a compatible package in Plugins to start.</p>' +
         '<div class="form-grid"><div class="clr-form-group"><label for="mtatUpstreamDataset">Saved dataset</label><select class="clr-select" id="mtatUpstreamDataset"></select></div>' +
         '<div class="clr-form-group"><label for="mtatUpstreamCluster">Cluster key (optional filter)</label><input class="clr-input" id="mtatUpstreamCluster"></div>' +
@@ -228,7 +254,7 @@ JS_MTAT_UPSTREAM = r"""
         '<div class="flex gap-sm mt-half"><button class="btn btn-outline" type="button" data-upstream-action="datasets">Open saved datasets</button><button class="btn btn-outline" type="button" data-upstream-action="query">Load evidence</button><button class="btn btn-outline" type="button" data-upstream-action="jobs">Jobs / recovery</button><button class="btn btn-outline" type="button" data-upstream-action="cancel">Cancel active job</button></div>' +
         '<label for="mtatUpstreamRecoveryKind">Recovery workflow</label><select class="clr-select" id="mtatUpstreamRecoveryKind"><option value="collection">Live collection</option><option value="import">Offline import</option></select>' +
         '<label for="mtatUpstreamResume">Job ID to resume after reconnecting</label><input class="clr-input" id="mtatUpstreamResume"><button class="btn btn-outline" type="button" data-upstream-action="resume">Resume job</button>' +
-        '<details><summary>Import offline evidence</summary><div class="form-grid"><div><label for="mtatUpstreamImportFormat">Source format</label><select class="clr-select" id="mtatUpstreamImportFormat"><option value="vrops">Operations</option><option value="rvtools">RVTools</option><option value="mtat">MTAT Hosts/VMs</option><option value="history">MTAT history</option></select></div>' +
+        '<details id="mtatUpstreamImport" hidden><summary>Import offline evidence</summary><div class="form-grid"><div><label for="mtatUpstreamImportFormat">Source format</label><select class="clr-select" id="mtatUpstreamImportFormat"><option value="vrops">Operations</option><option value="rvtools">RVTools</option><option value="mtat">MTAT Hosts/VMs</option><option value="history">MTAT history</option></select></div>' +
         '<div><label for="mtatUpstreamFiles">Files</label><input id="mtatUpstreamFiles" type="file" multiple accept=".csv,.xlsx"></div><div><label for="mtatUpstreamImportRange">Range label</label><input class="clr-input" id="mtatUpstreamImportRange" value="Imported Data"></div>' +
         '<div><label for="mtatUpstreamUnits">Memory units</label><select class="clr-select" id="mtatUpstreamUnits"><option value="auto">From source</option><option>GB</option><option>VMWARE_GB</option><option>MB</option><option>KB</option></select></div></div><button class="btn btn-outline" type="button" data-upstream-action="import">Import files</button></details>' +
         '<details><summary>Sizing and savings</summary><p>These are scenario inputs. Unknown configuration must be verified; optional assumptions do not establish eligibility.</p><div class="form-grid">' +
@@ -252,9 +278,24 @@ JS_MTAT_UPSTREAM = r"""
         '<label for="mtatUpstreamFormat">Offline export</label><select class="clr-select" id="mtatUpstreamFormat"><option value="html">HTML report</option><option value="zip">CSV/metadata ZIP</option><option value="csv">CSV</option></select>' +
         '<fieldset><legend>Report sections</legend><div class="clr-check-row"><input id="mtatUpstreamSection-assessment" type="checkbox" checked><label for="mtatUpstreamSection-assessment">Assessment</label></div><div class="clr-check-row"><input id="mtatUpstreamSection-analytics" type="checkbox" checked><label for="mtatUpstreamSection-analytics">Analytics</label></div><div class="clr-check-row"><input id="mtatUpstreamSection-sizing" type="checkbox" checked><label for="mtatUpstreamSection-sizing">Sizing and savings</label></div></fieldset>' +
         '<div class="clr-check-row"><input id="mtatUpstreamObfuscate" type="checkbox"><label for="mtatUpstreamObfuscate">Obfuscate this MTAT export</label></div><p class="clr-hint">Aliases are local to this export. They are independent of BMC or Inventory aliases and do not establish host correlation.</p>' +
-        '<label for="mtatUpstreamCsvTable">CSV table</label><select class="clr-select" id="mtatUpstreamCsvTable"><option value="hosts">Hosts</option><option value="vms">Virtual machines</option><option value="hosts_history">Hosts by range</option><option value="vms_history">VMs by range</option><option value="matrix">Qualification matrix</option></select><button class="btn btn-outline" type="button" data-upstream-action="export">Download export</button>' +
+        '<label for="mtatUpstreamCsvTable">CSV table</label><select class="clr-select" id="mtatUpstreamCsvTable"><option value="hosts">Hosts</option><option value="vms">Virtual machines</option><option value="hosts_history">Hosts by range</option><option value="vms_history">VMs by range</option><option value="matrix">Qualification matrix</option></select><button class="btn btn-outline" type="button" data-upstream-action="export">Download export</button><p id="mtatUpstreamExportStatus" role="status" aria-live="polite"></p>' +
         '<div id="mtatUpstreamTables" aria-live="polite"></div><details><summary>Source evidence metadata</summary><pre id="mtatUpstreamOutput" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:36rem;overflow:auto" aria-label="Upstream result"></pre></details></div>';
       parent.append(card);
+      var engine = el('mtatPageEngine');
+      function selectEngine() {
+        card.hidden = engine.value !== 'upstream';
+        el('mtatWorkflow').hidden = engine.value === 'upstream';
+      }
+      engine.addEventListener('change', selectEngine);
+      el('mtatUpstreamSource').addEventListener('change', function () {
+        el('mtatUpstreamImport').hidden = this.value !== 'offline';
+        el('mtatUpstreamImport').open = this.value === 'offline';
+      });
+      document.addEventListener('click', function (event) {
+        var link = event.target.closest('a[href="#mtat-experimental"]');
+        if (link && link.closest('#wizardMtatUpstreamScope')) { engine.value = 'upstream'; selectEngine(); }
+      });
+      selectEngine();
       var end = new Date(); end.setUTCSeconds(0, 0);
       el('wizMtatCustomEnd').value = end.toISOString().slice(0, 16);
       el('wizMtatCustomBegin').value = new Date(end.getTime() - 7 * 86400000).toISOString().slice(0, 16);
@@ -281,8 +322,18 @@ JS_MTAT_UPSTREAM = r"""
       });
       el('mtatUpstreamDataset').addEventListener('change', function () { selectedDataset = this.value; latestDatasets = []; Array.from(el('mtatUpstreamExportDatasets').options).forEach(function (option) { option.selected = option.value === selectedDataset; }); });
     }
+    el('wizMtatClustersAll').addEventListener('click', function () {
+      var select = el('wizMtatClusters');
+      var all = Array.from(select.options).every(function (option) { return option.selected; });
+      Array.from(select.options).forEach(function (option) { option.selected = !all; });
+      clusterChoices(); select.dispatchEvent(new Event('change', {bubbles:true}));
+    });
+    el('wizMtatClusters').addEventListener('change', function () {
+      Array.from(el('wizMtatClusterChoices').querySelectorAll('input')).forEach(function (box, index) { box.checked = el('wizMtatClusters').options[index].selected; });
+      el('wizMtatClustersAll').textContent = values('wizMtatClusters').length === el('wizMtatClusters').options.length && el('wizMtatClusters').options.length ? 'Clear cluster selection' : 'Select all clusters';
+    });
     mount();
     return {call:call, describe:describe, discover:discover, ranges:ranges, validate:validate, run:run, datasets:datasets,
-      reset:function () { ready = false; selectedDataset = ''; latestDatasets = []; ['wizMtatClusters','wizMtatRanges','mtatUpstreamDataset','mtatUpstreamExportDatasets'].forEach(function (id) { if (el(id)) el(id).replaceChildren(); }); }, selected:function () { return selectedDataset; }, isReady:function () { return ready; }};
+      reset:function () { ready = false; selectedDataset = ''; latestDatasets = []; ['wizMtatClusters','wizMtatRanges','mtatUpstreamDataset','mtatUpstreamExportDatasets'].forEach(function (id) { if (el(id)) el(id).replaceChildren(); }); clusterChoices(); }, selected:function () { return selectedDataset; }, isReady:function () { return ready; }};
   })();
 """

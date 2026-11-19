@@ -125,8 +125,15 @@ class Worker:
                 # Upstream owns structured messages; never echo arbitrary SDK faults.
                 error = answer['error']
                 code = error.get('code') if isinstance(error, dict) else 'worker_error'
-                raise RuntimeErrorMTAT('MTAT operation failed (%s). Review source access, input and job diagnostics.' %
-                                       (code if isinstance(code, str) and re.fullmatch(r'[a-z0-9_]{1,64}', code) else 'worker_error'))
+                code = code if isinstance(code, str) and re.fullmatch(r'[a-z0-9_]{1,64}', code) else 'worker_error'
+                guidance = {
+                    'tls_certificate': 'Certificate validation failed. Review certificate trust, pin or the enterprise CA bundle.',
+                    'authentication_failed': 'Authentication failed. Review credentials and the Operations authentication source.',
+                    'permission_denied': 'Access denied. Review inventory and metric read permissions.',
+                    'invalid_request': 'Input was rejected. Review the endpoint, credentials and operation fields.',
+                    'job_busy': 'An operation is active. Wait for it to finish before reconnecting.',
+                }.get(code, 'Review source access, input and job diagnostics.')
+                raise RuntimeErrorMTAT('MTAT operation failed (%s). %s' % (code, guidance))
             return answer.get('result')
 
     def close(self) -> None:
