@@ -798,6 +798,7 @@ APP_CSS += """
     .workflow-content { min-width: 0; padding: 1.25rem; }
     .workflow-content h2 { font-size: 1.2rem; margin: .5rem 0 1rem; }
     .workflow-content .card { box-shadow: none; }
+    #wizardClusterBlock .clr-select { max-width: min(100%, 32rem); }
     .workflow-footer, .library-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem; padding-top: 1.25rem; margin-top: 1rem; border-top: 1px solid var(--vcf-border); }
     .workflow-footer > :first-child, .library-footer > :first-child { margin-right: auto; }
     .workflow-review { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: .75rem 1rem; }

@@ -7,7 +7,7 @@ serves on GET /. All CSS (Clarity tokens + custom components) and JavaScript
 runtime. Release notifications use a separate server-side GitHub request.
 """
 from vcf_hci.branding import FAVICON_DATA_URI, render_nav_brand
-from vcf_hci.ui_clarity import appearance_controls_html, replace_ui_icons
+from vcf_hci.ui_clarity import appearance_controls_html, icon_html, replace_ui_icons
 from vcf_hci.web.app_css import APP_CSS
 from vcf_hci.web.app_js import APP_JS
 from vcf_hci.web.group_html import GROUP_LIBRARY_HTML, GROUP_SCANNER_HTML
@@ -88,7 +88,7 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
       </div>
       {GROUP_SCANNER_HTML}
       <div class="flex gap-sm mt-half" style="flex-wrap:wrap">
-        <button class="btn btn-outline btn-sm" id="discoverBtn">Probe Hosts</button>
+        <button class="btn btn-outline btn-sm" id="discoverBtn">{icon_html('search')} Probe Hosts</button>
         <span id="probeSelectActions" class="hidden" style="display:inline-flex;gap:0.4rem;">
         <button class="btn btn-flat btn-sm" id="selAllBtn">Select All</button>
         <button class="btn btn-flat btn-sm" id="selNoneBtn">Deselect All</button>
@@ -493,11 +493,11 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
             </div>
             <div class="clr-check-row">
               <input type="radio" name="tlsMode" id="tlsModeCustom" value="custom">
-              <label for="tlsModeCustom">Verify with custom CA bundle file</label>
+              <label for="tlsModeCustom">Verify with custom CA bundle file or PEM</label>
             </div>
             <div id="tlsCustomBox" class="hidden" style="margin-left:1.5rem;margin-top:0.25rem;">
-              <input class="clr-input" id="caBundleInput" type="text" placeholder="/path/to/enterprise-ca-bundle.pem" style="width:100%;max-width:400px;">
-              <span class="text-muted text-xs">Path to enterprise root/intermediate CA .pem or .crt</span>
+              <textarea class="clr-textarea" id="caBundleInput" rows="4" placeholder="/path/to/enterprise-ca-bundle.pem" style="width:100%;max-width:400px;"></textarea>
+              <span class="text-muted text-xs">Loopback accepts a file path. On exposed listeners, paste PEM text; filesystem paths are rejected.</span>
             </div>
           </div>
         </div>

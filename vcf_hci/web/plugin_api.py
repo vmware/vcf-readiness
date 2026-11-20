@@ -16,6 +16,8 @@ from vcf_hci.web.remote_vdt_api import remote_collection_available, remote_colle
 from vcf_hci.web.scan_worker import _state, _state_lock
 
 logger = logging.getLogger('vcf_assess')
+_MTAT_ACK_REQUIRED = {'connect', 'jobs.start', 'jobs.resume', 'import.upload', 'import.chunk',
+                      'import.batch', 'import.resume', 'query', 'calculate', 'export'}
 
 
 class PluginApiMixin(_ApiMixinBase):
@@ -91,6 +93,8 @@ class PluginApiMixin(_ApiMixinBase):
             self._send_json({'error': 'Expected a JSON object.'}, 400)
             return
         try:
+            if op in _MTAT_ACK_REQUIRED and data.get('acknowledged') is not True:
+                raise RuntimeErrorMTAT('Acknowledge read-only experimental MTAT collection before connecting or running jobs.')
             manager = handler.server.mtat_runtime
             if op == 'activate':
                 result = manager.activate(session, str(data.get('folder') or ''), str(data.get('workspace_id') or ''))
@@ -100,8 +104,6 @@ class PluginApiMixin(_ApiMixinBase):
                 result = manager.close(session)
             else:
                 worker = manager.get(session)
-                if op in ('connect', 'jobs.start', 'jobs.resume') and data.get('acknowledged') is not True:
-                    raise RuntimeErrorMTAT('Acknowledge read-only experimental MTAT collection before connecting or running jobs.')
                 if op == 'connect':
                     password = handler._password_for(data)
                     if password is None:

@@ -154,6 +154,7 @@ def _verify_folder(folder: Path) -> dict[str, Any]:
         raise ValueError('Invalid installed MTAT manifest.')
     doc = _manifest(manifest.read_bytes())
     found = set()
+    spellings: dict[str, str] = {}
     total = 0
     for path in folder.rglob('*'):
         if path.is_symlink():
@@ -164,6 +165,12 @@ def _verify_folder(folder: Path) -> dict[str, Any]:
             raise ValueError('Installed MTAT contains a special file.')
         name = path.relative_to(folder).as_posix()
         safe_path(name)
+        for index in range(1, len(name.split('/')) + 1):
+            prefix = '/'.join(name.split('/')[:index])
+            folded = unicodedata.normalize('NFC', prefix).casefold()
+            if folded in spellings and spellings[folded] != prefix:
+                raise ValueError('Package paths collide on this platform.')
+            spellings[folded] = prefix
         total += path.stat().st_size
         if total > MAX_TOTAL_BYTES or path.stat().st_size > MAX_FILE_BYTES or len(found) >= MAX_FILES:
             raise ValueError('Installed MTAT byte/file limit exceeded.')

@@ -21,7 +21,6 @@ from vcf_hci.plugins.mtat.constants import (
 )
 from vcf_hci.plugins.mtat.diagnostics import MtatError, connection_error
 from vcf_hci.plugins.mtat.intervals import HistoricalInterval, entity_batches, select_interval, validate_window
-from vcf_hci.plugins.mtat.lifecycle import experimental_enabled
 from vcf_hci.plugins.mtat.models import Assessment, HostEvidence, SampleSeries, TierEntry, VmEvidence
 from vcf_hci.plugins.mtat.sources.base import CollectionRequest, PreflightReport, ProgressSink
 from vcf_hci.plugins.mtat.tls import PinnedContext
@@ -128,8 +127,7 @@ class VcenterAdapter:
             raise RuntimeError("MTAT collection deadline exceeded")
 
     def _open(self, request: CollectionRequest) -> None:
-        enabled = experimental_enabled() if self.enabled is None else self.enabled
-        if not enabled or not request.acknowledged:
+        if self.enabled is False or not request.acknowledged:
             raise PermissionError("Experimental enablement and per-run acknowledgement are required")
         if request.source_kind != self.kind:
             raise ValueError("incorrect source kind")
@@ -145,7 +143,14 @@ class VcenterAdapter:
         if self._connect is None:
             connection = importlib.import_module("pyVim.connect")
             self._connect, self._disconnect = connection.SmartConnect, connection.Disconnect
-        context = pinned_context if pinned_context is not None else (ssl.create_default_context(cafile=request.ca_file) if request.verify_tls else ssl._create_unverified_context())
+        if pinned_context is not None:
+            context = pinned_context
+        elif not request.verify_tls:
+            context = ssl._create_unverified_context()
+        elif request.ca_file and request.ca_file.lstrip().startswith("-----BEGIN CERTIFICATE-----"):
+            context = ssl.create_default_context(cadata=request.ca_file)
+        else:
+            context = ssl.create_default_context(cafile=request.ca_file)
         password = request.password.reveal()
         try:
             self._session = self._connect(host=host, port=port,

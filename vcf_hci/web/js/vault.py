@@ -19,6 +19,27 @@ JS_VAULT = """
     document.dispatchEvent(new Event('bmc-trust-change'));
   }
 
+  function persistBmcPins(pins) {
+    return postJson('/api/vault/bmc-pins', {pins:pins}).then(function(response) {
+      if (response.status !== 200 || !response.data.ok) throw new Error(response.data.error || 'Could not save BMC certificate pins to the vault.');
+      return response.data;
+    });
+  }
+  function saveAcceptedPins() {
+    if (!_vaultState.unlocked) {
+      var lockedStatus = document.getElementById('discStatus');
+      if (lockedStatus) lockedStatus.textContent = 'Certificate pins are active for this session. Unlock the Credential Vault to save them permanently.';
+      return Promise.resolve();
+    }
+    return persistBmcPins(_pinnedThumbprints).then(function() {
+      var status = document.getElementById('discStatus');
+      if (status) status.textContent += ' Saved in the encrypted credential vault.';
+    }).catch(function(error) {
+      var status = document.getElementById('discStatus');
+      if (status) status.textContent = 'Pins are active for this session but were not saved to the vault: ' + error.message;
+    });
+  }
+
   function openCertModal(certsList) {
     _modalCertsList = certsList || [];
     var tbody = document.getElementById('certTableBody');
@@ -101,6 +122,7 @@ JS_VAULT = """
       saveSession();
       updatePinnedCertUi();
       closeCertModal();
+      saveAcceptedPins();
       var ds = document.getElementById('discStatus');
       if (ds) ds.textContent = 'Pinned ' + count + ' certificate thumbprint(s).';
     });
@@ -121,6 +143,7 @@ JS_VAULT = """
       saveSession();
       updatePinnedCertUi();
       closeCertModal();
+      saveAcceptedPins();
       var ds = document.getElementById('discStatus');
       if (ds) ds.textContent = 'Pinned all ' + count + ' certificate thumbprint(s).';
     });
@@ -159,6 +182,7 @@ JS_VAULT = """
     });
     saveSession();
     updatePinnedCertUi();
+    saveAcceptedPins();
     var discStatus = document.getElementById('discStatus');
     if (discStatus) discStatus.textContent = 'Pinned ' + count + ' certificate thumbprint(s).';
     var certBanner = document.getElementById('certTrustBanner');
@@ -264,6 +288,7 @@ JS_VAULT = """
     buildPerHostCreds(hosts.map(function(h){return h.ip;}));
     updateHostGates();
     syncCredButtons();
+    document.dispatchEvent(new Event('bmc-trust-change'));
   }
 
   document.getElementById('discoverBtn').addEventListener('click', function() {
@@ -652,7 +677,16 @@ JS_VAULT = """
       if (r.status === 403) { _vaultState = {remote_disabled:true}; }
       else if (r.status === 200) { _vaultState = r.data; }
       renderVaultState();
-      if (_vaultState.unlocked) refreshVaultEntries();
+      if (_vaultState.unlocked) {
+        refreshVaultEntries();
+        getJson('/api/vault/bmc-pins').then(function(pinsResponse) {
+          if (pinsResponse.status === 200 && pinsResponse.data.ok) {
+            _pinnedThumbprints = Object.assign({}, _pinnedThumbprints, pinsResponse.data.pins || {});
+            saveSession();
+            updatePinnedCertUi();
+          }
+        });
+      }
     }).catch(function() {});
   }
 

@@ -33,7 +33,6 @@ from vcf_hci.plugins.vinv.constants import (
     VM_PARITY_PROPERTIES,
     VM_PROPERTIES,
 )
-from vcf_hci.plugins.vinv.lifecycle import experimental_enabled
 from vcf_hci.plugins.vinv.models import ProgressSink, VinvPreflight, VinvRequest, VinvSnapshot
 from vcf_hci.plugins.vinv.schema import assemble_snapshot_from_tab_dicts
 from vcf_hci.plugins.vinv.sources import vcenter_rows as rows
@@ -135,8 +134,7 @@ class VinvVcenterAdapter:
             raise VinvError("deadline_exceeded", "collection")
 
     def _open(self, request: VinvRequest) -> None:
-        enabled = experimental_enabled() if self.enabled is None else self.enabled
-        if not enabled or not request.acknowledged:
+        if self.enabled is False or not request.acknowledged:
             raise PermissionError("Experimental enablement and per-run acknowledgement are required")
         host, port = connection_target(request.endpoint)
         try:

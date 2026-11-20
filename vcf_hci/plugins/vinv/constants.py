@@ -10,7 +10,6 @@ FEATURE_ID = "vinv"
 FEATURE_NAME = "vSphere Inventory Export (Experimental)"
 LIFECYCLE = "experimental"
 SCHEMA_VERSION = "1.1.0"
-ENABLE_ENV = "VCF_READINESS_EXPERIMENTAL_VINV"
 WARNING = (
     "Experimental vSphere inventory export and host reconciliation. "
     "Verify inventory completeness before sizing or migration decisions."

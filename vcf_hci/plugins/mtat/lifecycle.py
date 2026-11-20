@@ -2,14 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Mapping, Optional
-
 from vcf_hci.plugins.mtat.constants import FEATURE_ID, FEATURE_NAME, LIFECYCLE, MTAT_CONTRACT, WARNING
-
-
-def experimental_enabled(cli_flag: bool = False, environ: Optional[Mapping[str, str]] = None) -> bool:
-    # Legacy arguments are accepted for callers from earlier versions.
-    return True
 
 
 def disabled_body() -> dict:

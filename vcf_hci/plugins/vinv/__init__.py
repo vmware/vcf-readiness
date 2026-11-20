@@ -3,7 +3,6 @@
 from vcf_hci.plugins.vinv.constants import (
     ALL_TAB_NAMES,
     CORE_TAB_NAMES,
-    ENABLE_ENV,
     FEATURE_ID,
     FEATURE_NAME,
     LIFECYCLE,
@@ -16,11 +15,7 @@ from vcf_hci.plugins.vinv.constants import (
     UNIFIED_TAB_NAME_MAP,
     WARNING,
 )
-from vcf_hci.plugins.vinv.lifecycle import (
-    catalog_entry,
-    disabled_body,
-    experimental_enabled,
-)
+from vcf_hci.plugins.vinv.lifecycle import catalog_entry, disabled_body
 from vcf_hci.plugins.vinv.models import (
     HostMatchRecord,
     ProgressSink,
@@ -35,7 +30,6 @@ from vcf_hci.plugins.vinv.models import (
 __all__ = [
     "ALL_TAB_NAMES",
     "CORE_TAB_NAMES",
-    "ENABLE_ENV",
     "FEATURE_ID",
     "FEATURE_NAME",
     "HostMatchRecord",
@@ -57,5 +51,4 @@ __all__ = [
     "WARNING",
     "catalog_entry",
     "disabled_body",
-    "experimental_enabled",
 ]

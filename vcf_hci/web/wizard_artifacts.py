@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ def save_artifacts(handler: Any) -> None:
         requested = data.get(kind + '_job_id')
         if not requested:
             continue
-        job = getattr(handler.server, kind + '_job', None)
+        job = getattr(handler.server, kind + '_job', {}).get(session)
         if not job or job.get('id') != requested or job.get('session') != session or job.get('stage') != 'done':
             handler._send_json({'error': 'The selected ' + kind + ' job is unavailable or incomplete.'}, 409)
             return
@@ -39,6 +40,25 @@ def save_artifacts(handler: Any) -> None:
                 return
         else:
             assessments = tuple(job.get('assessments') or (job['assessment'],))
+    vdt_runs = []
+    vdt_manifest = None
+    vdt_requested = isinstance(data.get('vdt'), dict)
+    if vdt_requested:
+        from vcf_hci.report.hybrid import build_hybrid_summary, hybrid_html
+        with handler.server.vdt_lock:
+            vdt_runs = list(handler.server.vdt_sessions.get(session, []))
+        imported_exports = data['vdt'].get('imported_exports')
+        if vdt_runs and isinstance(imported_exports, int) and not isinstance(imported_exports, bool) and imported_exports > 0:
+            vdt_summary = build_hybrid_summary([], [], vdt_runs)
+            run = max(vdt_runs, key=lambda item: str(item.get('imported_at') or ''))
+            package_hash = data['vdt'].get('package_hash')
+            vdt_manifest = {
+                'tool_version': run.get('version'),
+                'package_hash': package_hash if isinstance(package_hash, str) and re.fullmatch(r'[0-9a-f]{64}', package_hash) else None,
+                'export_sha256': run.get('sha256'),
+                'verdict': vdt_summary['vdt_counts'],
+                'collected_at': run.get('collected_at'),
+            }
     upstream_payload = None
     upstream_worker = None
     upstream_identity = None
@@ -116,12 +136,16 @@ def save_artifacts(handler: Any) -> None:
                 if not raw or len(raw) > 32 * 1024 * 1024:
                     raise ValueError('Upstream export byte limit exceeded.')
                 write(filename, raw)
+        if vdt_requested:
+            write('hybrid_assessment.html', hybrid_html(build_hybrid_summary(results, failed, vdt_runs)).encode('utf-8'))
         provenance = {'scan_id': data.get('scan_id'), 'vinv_job_id': data.get('vinv_job_id'),
                       'mtat_job_id': data.get('mtat_job_id'), 'bmc_hosts': len(results),
                       'inventory_matched_hosts': matched,
                       'inventory_generated_utc': snapshot.generated_utc if snapshot is not None else None}
         if upstream_identity is not None:
             provenance['mtat_upstream'] = upstream_identity
+        if vdt_manifest is not None:
+            provenance['vdt'] = vdt_manifest
         write('assessment_manifest.json', json.dumps(provenance, indent=2).encode('utf-8'))
         if hardware:
             fleet, summary, archive, reports = _regenerate_fleet_artifacts(results, failed, outdir, save_json=True, vinv_snapshot=snapshot, mtat_html=panel)

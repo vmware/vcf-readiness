@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Mapping, Optional
-
 from vcf_hci.plugins.vinv.constants import (
     FEATURE_ID,
     FEATURE_NAME,
@@ -11,11 +9,6 @@ from vcf_hci.plugins.vinv.constants import (
     SCHEMA_VERSION,
     WARNING,
 )
-
-
-def experimental_enabled(cli_flag: bool = False, environ: Optional[Mapping[str, str]] = None) -> bool:
-    # Keep legacy arguments compatible with earlier callers, as MTAT does.
-    return True
 
 
 def disabled_body() -> dict:

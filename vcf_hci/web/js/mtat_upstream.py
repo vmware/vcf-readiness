@@ -3,9 +3,11 @@
 JS_MTAT_UPSTREAM = r"""
   var mtatUpstream = (function () {
     var ready = false, activeJob = '', activeImport = '', selectedDataset = '', lastResult = null, latestDatasets = [];
+    var discoveryGeneration = 0, rangeGeneration = 0;
     function el(id) { return document.getElementById(id); }
     async function call(operation, payload) {
-      var result = await post('/api/plugins/mtat/upstream/' + operation, payload || {});
+      var body = Object.assign({}, payload || {}, {acknowledged:true});
+      var result = await post('/api/plugins/mtat/upstream/' + operation, body);
       if (result && result.error) throw new Error(typeof result.error === 'string' ? result.error : (result.error.message || 'MTAT operation failed.'));
       return result;
     }
@@ -71,13 +73,17 @@ JS_MTAT_UPSTREAM = r"""
       if (!select.options.length) target.textContent = 'No MTAT clusters loaded. Activate the upstream package in Plugins, then connect to the selected source.';
     }
     async function discover(credentials) {
+      var generation = ++discoveryGeneration;
+      rangeGeneration += 1;
       chooseOptions(el('wizMtatClusters'), [], false);
       chooseOptions(el('wizMtatRanges'), [], false);
       clusterChoices();
       el('wizMtatUpstreamStatus').textContent = 'Checking the installed MTAT engine…';
       await describe();
+      if (generation !== discoveryGeneration) return;
       el('wizMtatUpstreamStatus').textContent = 'Connecting and discovering clusters…';
       var result = await call('connect', credentials);
+      if (generation !== discoveryGeneration) return;
       var clusters = result.clusters || [];
       chooseOptions(el('wizMtatClusters'), clusters.map(function (row) { return {value:row.Value || row.id || row.key, label:row.Text || row.name || row.Value}; }), clusters.length === 1);
       clusterChoices();
@@ -90,9 +96,11 @@ JS_MTAT_UPSTREAM = r"""
       return result;
     }
     async function ranges() {
+      var generation = ++rangeGeneration;
       var keys = values('wizMtatClusters'), common = null;
       for (var key of keys) {
         var result = await call('ranges', {cluster:key});
+        if (generation !== rangeGeneration) return [];
         var available = result.ranges || [];
         common = common === null ? available : common.filter(function (name) { return available.indexOf(name) >= 0; });
       }
@@ -334,6 +342,6 @@ JS_MTAT_UPSTREAM = r"""
     });
     mount();
     return {call:call, describe:describe, discover:discover, ranges:ranges, validate:validate, run:run, datasets:datasets,
-      reset:function () { ready = false; selectedDataset = ''; latestDatasets = []; ['wizMtatClusters','wizMtatRanges','mtatUpstreamDataset','mtatUpstreamExportDatasets'].forEach(function (id) { if (el(id)) el(id).replaceChildren(); }); clusterChoices(); }, selected:function () { return selectedDataset; }, isReady:function () { return ready; }};
+      reset:function () { discoveryGeneration += 1; rangeGeneration += 1; ready = false; selectedDataset = ''; latestDatasets = []; ['wizMtatClusters','wizMtatRanges','mtatUpstreamDataset','mtatUpstreamExportDatasets'].forEach(function (id) { if (el(id)) el(id).replaceChildren(); }); clusterChoices(); }, selected:function () { return selectedDataset; }, isReady:function () { return ready; }};
   })();
 """

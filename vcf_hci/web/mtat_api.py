@@ -199,7 +199,8 @@ class MtatApiMixin(_ApiMixinBase):
 
     def _own_job(self, job_id: str) -> Optional[dict]:
         session = self._current_session() or ""
-        job = getattr(self.server, "mtat_job", None)
+        jobs = getattr(self.server, "mtat_job", {})
+        job = jobs.get(session) if session else None
         if not session or not job or job.get("id") != job_id or job.get("session") != session:
             self._send_json({"error": "This assessment is unavailable in this browser session. Save completed results before starting another scan or restarting the app."}, 404, extra_headers=_NO_STORE)
             return None
@@ -290,6 +291,24 @@ class MtatApiMixin(_ApiMixinBase):
         if not isinstance(data.get("verify_tls", True), bool):
             raise ValueError("verify_tls must be boolean")
         kind = str(data.get("source_kind") or "")
+        ca_file = data.get("ca_file") or None
+        if ca_file is not None:
+            if not isinstance(ca_file, str):
+                raise ValueError("invalid CA bundle")
+            ca_file = ca_file.strip()
+            if ca_file:
+                is_pem = ca_file.lstrip().startswith("-----BEGIN CERTIFICATE-----")
+                if self._is_remote_server():
+                    if not is_pem:
+                        raise ValueError("Use PEM text for custom CA trust on an exposed listener.")
+                else:
+                    try:
+                        ca_path_exists = os.path.isfile(ca_file)
+                    except (OSError, ValueError):
+                        ca_path_exists = False
+                    if is_pem or not ca_path_exists:
+                        raise ValueError("CA bundle path must point to an existing file.")
+                    logger.warning("Using an operator-provided CA bundle path for MTAT TLS verification.")
         raw_range = str(data.get("range_name") or "").strip()
         if not raw_range and isinstance(data.get("ranges"), list) and data["ranges"]:
             first_entry = data["ranges"][0]
@@ -309,7 +328,7 @@ class MtatApiMixin(_ApiMixinBase):
             cluster=str(data.get("cluster") or ""),
             range_name=raw_range,
             verify_tls=bool(data.get("verify_tls", True)),
-            ca_file=data.get("ca_file") or None,
+            ca_file=ca_file or None,
             auth_source=str(data.get("auth_source") or ""),
             policy=str(data.get("policy") or "mtat-3.2"),
             acknowledged=data.get("acknowledged") is True,
@@ -442,6 +461,13 @@ class MtatApiMixin(_ApiMixinBase):
         endpoint = temp_path or str(data.get("endpoint") or "")
         request = None
         try:
+            clusters = data.get("clusters")
+            if clusters is not None and (data.get("source_kind") != "vcenter" or not isinstance(clusters, list)
+                                         or not clusters or len(clusters) > 256
+                                         or any(not isinstance(item, str) or not item.strip() or len(item) > 256 for item in clusters)
+                                         or len(set(clusters)) != len(clusters)
+                                         or data.get("cluster") != clusters[0]):
+                raise ValueError("invalid clusters")
             request = self._build_request(data, endpoint, password)
             self._configure(type("_Cfg", (), {})(), data, request)
         except ValueError:
@@ -464,14 +490,14 @@ class MtatApiMixin(_ApiMixinBase):
             "endpoint_label": endpoint_label,
         }
         with self.server.mtat_lock:
-            current = self.server.mtat_job
+            current = self.server.mtat_job.get(session)
             if current and current.get("stage") in {"queued", "running", "hosts"}:
                 request.password._value = ""
                 self._cleanup(None, temp_path)
                 self._send_json({"error_code": "mtat_job_busy", "error": "An MTAT job is already running."}, 409, extra_headers=_NO_STORE)
                 return
-            self.server.mtat_job = job
-        options = {k: data[k] for k in ("window", "ranges", "memory_unit", "verify_tls") if k in data}
+            self.server.mtat_job[session] = job
+        options = {k: data[k] for k in ("window", "ranges", "memory_unit", "verify_tls", "clusters") if k in data}
         try:
             threading.Thread(target=self._mtat_worker, args=(job, request, temp_path, options), daemon=True).start()
         except Exception:
@@ -498,8 +524,9 @@ class MtatApiMixin(_ApiMixinBase):
             adapter.cancelled = lambda: bool(job.get("cancel"))
             self._configure(adapter, opts, request)
             collected: list[Assessment] = []
-            total_ranges = len(range_specs)
-            for idx, spec in enumerate(range_specs):
+            clusters = opts.get("clusters") or [request.cluster]
+            total_ranges = len(range_specs) * len(clusters)
+            for idx, (cluster, spec) in enumerate((cluster, spec) for cluster in clusters for spec in range_specs):
                 if job.get("cancel"):
                     raise Cancelled()
                 spec_range = str(spec.get("range_name") or "")
@@ -509,6 +536,7 @@ class MtatApiMixin(_ApiMixinBase):
                 else:
                     range_req = replace(
                         request,
+                        cluster=cluster,
                         range_name=spec_range,
                         password=Secret(password_text or "workbook-import"),
                     )

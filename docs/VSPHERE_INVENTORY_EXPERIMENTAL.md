@@ -14,7 +14,7 @@ vInfo, vCPU, vMemory, vDisk, vPartition, vNetwork, vCD, vUSB, vSnapshot, vTools,
 
 `vFileInfo` (datastore file listing) is off unless **Include datastore file listing** is selected; it is bounded to 50,000 files. `vHost` also reports memory tiering state (`Enabled`, `Disabled`, or `Unknown`) and the NVMe tier size.
 
-License keys are masked to their last five characters. Passwords are never written to jobs, manifests, logs, or sessions, and are cleared from memory once the connection is made.
+License keys are masked. A key of five hyphen-separated groups keeps the first group and the last group, with the middle three groups replaced by *****. Any other key longer than eight characters keeps the first four and the last four characters. A shorter key is replaced with *****. Passwords are never written to jobs, manifests, logs, or sessions, and are cleared from memory once the connection is made.
 
 ## Running a collection
 

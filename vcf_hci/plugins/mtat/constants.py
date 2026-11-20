@@ -12,8 +12,6 @@ WARNING = (
     "Experimental workload assessment. Validate against MTAT 3.2 before sizing "
     "or deployment decisions."
 )
-ENABLE_FLAG = "--enable-experimental-mtat"
-ENABLE_ENV = "VCF_READINESS_EXPERIMENTAL_MTAT"
 PUBLIC_BASELINE_COMMIT = "3094eb3075ff3887db3e61406bf2210c064a1798"
 PYVMOMI_DISTRIBUTION = "pyvmomi"
 PYVMOMI_VERSION = "9.0.0.0"

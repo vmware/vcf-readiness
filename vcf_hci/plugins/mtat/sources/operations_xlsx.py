@@ -14,7 +14,6 @@ from xml.etree import ElementTree as ET
 
 from vcf_hci.plugins.mtat import limits
 from vcf_hci.plugins.mtat.assess import assess
-from vcf_hci.plugins.mtat.lifecycle import experimental_enabled
 from vcf_hci.plugins.mtat.models import Assessment, HostEvidence, Provenance, SampleSeries
 from vcf_hci.plugins.mtat.operations_columns import header_name, header_unit, map_headers
 from vcf_hci.plugins.mtat.operations_ranges import TimedHost, partition_ranges
@@ -96,8 +95,7 @@ class OperationsXlsxAdapter:
             raise RuntimeError("MTAT workbook deadline exceeded")
 
     def _start(self, request: CollectionRequest) -> Path:
-        enabled = experimental_enabled() if self.enabled is None else self.enabled
-        if not enabled or not request.acknowledged:
+        if self.enabled is False or not request.acknowledged:
             raise PermissionError("Experimental enablement and per-run acknowledgement are required")
         if request.source_kind != self.kind:
             raise ValueError("incorrect source kind")

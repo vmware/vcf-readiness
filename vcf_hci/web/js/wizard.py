@@ -15,8 +15,10 @@ JS_WIZARD = r"""
   var wizardMtatDefaultLoading = false;
   var wizardMtatDefaultLoaded = false;
   var wizardMtatEngineChanged = false;
+  var wizardMtatPolicyChanged = false;
   var wizardStep = 0;
-  var wizardReached = 0;
+  var wizardReached = [0];
+  var wizardRoute = [];
   var wizardBusy = false;
   var wizardHclSignature = '';
   var wizardMounts = [];
@@ -35,7 +37,7 @@ JS_WIZARD = r"""
   var wizardClusterReady = false;
   var wizardRoCertificateError = '';
   var wizardClusterError = '';
-  var wizardClusterSelectionMessage = 'Choose one cluster from the Cluster dropdown below Discover clusters. MTAT assesses one cluster at a time.';
+  var wizardClusterSelectionMessage = 'Select at least one discovered MTAT cluster.';
   var wizardDiscoveryGeneration = 0;
   var wizardEsxiListed = false;
   var wizardVaultPending = null;
@@ -46,6 +48,16 @@ JS_WIZARD = r"""
   var wizardJumpSavedChoice = null;
   var wizardTlsBlocked = false;
   var wizardTlsLastDiagnostic = '';
+  var wizardVdtPackageReady = false;
+  var wizardVdtNeedsPackagePrompt = false;
+  var wizardVdtPackageHash = '';
+  var wizardVdtSelection = null;
+  var wizardVdtVersion = '';
+  var wizardVdtHostKey = '';
+  var wizardVdtFingerprint = '';
+  var wizardVdtPreflight = false;
+  var wizardVdtManual = false;
+  var wizardVdtLegacy = false;
   function wizEl(id) { return document.getElementById(id); }
   function wizOn(id) { var node = wizEl(id); return !!(node && node.checked); }
   function wizardScope() {
@@ -65,16 +77,119 @@ JS_WIZARD = r"""
       jump: wizOn('useJumpSlide')
     };
   }
-  function wizardHclNeeded() { return wizardScope().vcfr; }
-  function wizardNextIndex(step) {
-    var next = Math.min(wizardLastStep, step + 1);
-    if (next === wizardHclStep && !wizardHclNeeded()) next = wizardHclStep + 1;
-    return next;
+  function resetWizardVdtPreparation(resetDiscovery) {
+    wizardVdtPreflight = false;
+    wizardVdtHostKey = '';
+    wizardVdtFingerprint = '';
+    wizEl('wizardVdtTrust').checked = false;
+    wizEl('wizardVdtTrustRow').hidden = true;
+    wizEl('wizardVdtFingerprint').textContent = '';
+    wizEl('wizardVdtEffects').checked = false;
+    if (resetDiscovery) { wizardVdtSelection = null; wizardVdtVersion = ''; wizardVdtManual = false; wizardVdtLegacy = false; }
+    wizEl('wizardVdtPreflightStatus').textContent = 'Complete appliance discovery, SSH fingerprint trust, and preflight before continuing.';
   }
-  function wizardPrevIndex(step) {
-    var prev = Math.max(0, step - 1);
-    if (prev === wizardHclStep && !wizardHclNeeded()) prev = wizardHclStep - 1;
-    return prev;
+  function wizardVdtHost() {
+    if (typeof pluginCredentials !== 'undefined' && pluginCredentials.ready('wizAdmin')) {
+      var saved = pluginCredentials.selected('wizAdmin');
+      try { return new URL(saved.endpoint).hostname; } catch (ignore) { /* Fall back to the entered appliance host. */ }
+    }
+    return wizEl('wizAppHost').value.trim();
+  }
+  function wizardVdtPublishedArchiveHash(folder, version) {
+    // Broadcom KB 344917 publishes this SHA-256 for vdt-2.3.2_10-13-2026.zip.
+    var published = {'2.3.2':'3f41c9c6b4b89f289d7fed0ecde25b5364e58f39f9bcf6e4cf7ee3838bff2e27'};
+    var digest = published[version];
+    return digest && folder === 'vdt-' + digest.slice(0, 24) ? digest : '';
+  }
+  async function refreshWizardVdtCatalog() {
+    var catalog = await get('/api/plugins');
+    var vdt = catalog && catalog.vdt || {};
+    wizardVdtPackageReady = !!(vdt.present && Array.isArray(vdt.installations) && vdt.installations.length);
+    if (wizardVdtPackageReady) wizardVdtNeedsPackagePrompt = false;
+    wizEl('wizardVdtPackagePrompt').hidden = wizardVdtPackageReady || (!wizOn('discVdt') && !wizardVdtNeedsPackagePrompt);
+    if (wizardVdtPackageReady) {
+      wizEl('wizardVdtPackageStatus').textContent = 'A VDT package is installed and available.';
+    }
+    syncScopeControls();
+    return wizardVdtPackageReady;
+  }
+  async function prepareWizardVdt() {
+    if (!wizardVdtPackageReady) throw new Error('Install a VDT package before configuring appliance diagnostics.');
+    var host = wizardVdtHost();
+    if (!host) throw new Error('Enter the VDT appliance hostname.');
+    if (!wizardVdtSelection) {
+      wizEl('wizardVdtSetupStatus').textContent = 'Detecting vCenter version and selecting a compatible VDT package…';
+      var detected = await postJsonOk('/api/plugins/vdt/discover', {host:host, https_port:443});
+      if (!detected.selection || !detected.selection.compatible) {
+        throw new Error(detected.selection && detected.selection.reason || 'No compatible VDT package was found for this vCenter.');
+      }
+      wizardVdtSelection = detected.selection;
+      wizardVdtVersion = detected.vcenter && detected.vcenter.version || '';
+      wizardVdtLegacy = detected.selection.selected_family === '1';
+      wizardVdtPackageHash = wizardVdtPackageHash || wizardVdtPublishedArchiveHash(
+        detected.selection.selected_folder, detected.selection.selected_version);
+      if (!detected.selection.remote_supported) {
+        wizardVdtManual = true;
+        var reason = detected.selection && detected.selection.reason || 'Use manual collection or install the reviewed VDT 2.3.2 payload.';
+        var manualMessage = reason + (wizardVdtLegacy ? ' VDT 1.1.4 is installed and selected for this vCenter. Its Python 2-era execution and text-log output require manual collection using Broadcom’s instructions; this application does not run legacy scripts through the VDT 2 adapter.' : ' Open Plugins → VDT for a later VDT 2 JSON import. The JSON importer does not accept 1.1.4 text logs.');
+        wizEl('wizardVdtSetupStatus').textContent = manualMessage;
+        wizEl('wizardVdtManualStatus').textContent = manualMessage;
+        wizEl('wizardVdtDiscoverBlock').hidden = true;
+        wizEl('wizardAdminBlock').hidden = true;
+        wizEl('wizardApplianceBlock').hidden = true;
+        return;
+      }
+      wizardVdtPackageHash = wizardVdtPackageHash || '';
+    }
+    if (wizardVdtManual) return;
+    var port = Number(wizEl('wizAppPort').value);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('SSH port must be a whole number between 1 and 65535.');
+    if (!wizardVdtHostKey) {
+      wizEl('wizardVdtSetupStatus').textContent = 'Reading the appliance SSH fingerprint…';
+      var probe = await postJsonOk('/api/plugins/vdt/remote/probe', {host:host, port:port});
+      if (!probe.host_key || !probe.fingerprint) throw new Error('The appliance did not return a usable SSH fingerprint.');
+      wizardVdtHostKey = probe.host_key;
+      wizardVdtFingerprint = probe.fingerprint;
+      wizEl('wizardVdtFingerprint').textContent = 'SSH SHA-256 fingerprint: ' + probe.fingerprint;
+      wizEl('wizardVdtTrustRow').hidden = false;
+      wizEl('wizardVdtSetupStatus').textContent = 'Compare the fingerprint with a trusted source, confirm trust, then select this button again to run preflight.';
+      return;
+    }
+    if (!wizOn('wizardVdtTrust')) throw new Error('Verify the displayed SSH fingerprint and confirm trust for this run.');
+    if (!wizEl('wizAppUser').value.trim() || !wizEl('wizAppPass').value) throw new Error('Enter the appliance SSH username and password.');
+    var target = {host:host, port:port, username:wizEl('wizAppUser').value.trim(), auth_type:'password',
+      password:wizEl('wizAppPass').value, host_key:wizardVdtHostKey};
+    var preflight = await postJsonOk('/api/plugins/vdt/remote/preflight', {
+      target:target, folder:wizardVdtSelection.selected_folder, product:'vcenter', https_port:443
+    });
+    target.password = '';
+    if (!preflight.ok) throw new Error(preflight.error || 'Appliance preflight did not pass.');
+    wizardVdtPreflight = true;
+    wizEl('wizardVdtSetupStatus').textContent = 'VDT ' + (wizardVdtSelection.selected_version || '2.3.2') + ' preflight passed. The run is ready for review.';
+    wizEl('wizardVdtPreflightStatus').textContent = 'Appliance preflight passed. Review the fingerprint, partial check scope, temporary upload, logs, and output destination.';
+  }
+  function wizardHclNeeded() { return wizardScope().vcfr; }
+  function activeWizardSteps(scope) {
+    var steps = [0, 1];
+    if (scope.vcfr && !scope.esxi) steps.push(2);
+    if (scope.vinv || scope.mtatVcenter || scope.esxi) steps.push(6);
+    if (scope.esxi) steps.push(2);
+    if (scope.mtatLive && !scope.mtatVcenter) steps.push(7);
+    if (scope.vinv) steps.push(8);
+    if (scope.mtatLive) steps.push(9);
+    if (scope.vcfr) steps.push(wizardHclStep);
+    return steps.concat([4, wizardLastStep]);
+  }
+  function updateWizardRoute(scope) {
+    var next = activeWizardSteps(scope);
+    var common = 0;
+    while (common < next.length && next[common] === wizardRoute[common]) common += 1;
+    if (wizardRoute.length && common < wizardRoute.length) {
+      wizardReached = wizardReached.filter(function(step) { return next.slice(0, common).includes(step); });
+    }
+    wizardRoute = next;
+    if (!next.includes(wizardStep)) wizardStep = 1;
+    if (!wizardReached.includes(wizardStep)) wizardReached.push(wizardStep);
   }
   function wizardNote(text) {
     var note = wizEl('jumpVaultLiveNote');
@@ -83,6 +198,7 @@ JS_WIZARD = r"""
   function syncWizardConnectionTest() {
     var needsTarget = location.hash === '#scan-wizard' && !wizEl('rangeInput').value.trim();
     wizEl('testCredsBtn').disabled = needsTarget;
+    syncWizardBmcAuthGate();
   }
   wizEl('rangeInput').addEventListener('input', syncWizardConnectionTest);
   wizEl('rangeInput').addEventListener('change', syncWizardConnectionTest);
@@ -92,9 +208,14 @@ JS_WIZARD = r"""
     ['wizRo', 'wizAdmin', 'wizOps'].forEach(function(prefix) {
       pluginCredentials.preferSaved(prefix, enabled);
     });
-    var available = enabled && Number(_vaultState.entry_count || 0) > 0;
+    // An unlocked vault with entries can supply BMC credentials directly;
+    // requiring the separate plugin-credential preference here left default
+    // BMC entries unused and deferred the warning until scan start.
+    var available = !!_vaultState.unlocked && Number(_vaultState.entry_count || 0) > 0;
     var scope = wizardScope();
     var inWizard = location.hash === '#scan-wizard';
+    wizEl('wizardVaultToggleRow').hidden = !_vaultState.exists;
+    wizEl('wizardVaultCreateRow').hidden = !!_vaultState.exists;
     wizEl('wizardBmcSavedRow').hidden = !(scope.vcfr && !scope.esxi && available);
     if (wizardBmcSavedChoice === null) wizEl('wizardBmcUseSaved').checked = available;
     if (!available) wizEl('wizardBmcUseSaved').checked = false;
@@ -217,13 +338,20 @@ JS_WIZARD = r"""
     wizEl('credentialsCard').hidden = !(scope.vcfr && !scope.esxi);
     wizEl('wizardEsxiCreds').hidden = !scope.esxi;
     wizEl('wizardRoBlock').hidden = !(scope.vinv || scope.mtatVcenter || scope.esxi);
+    wizEl('wizardVcenterCheck').hidden = !(scope.vinv || (scope.mtatVcenter && !scope.mtatUpstream));
     wizEl('wizardRoTrustBlock').hidden = !(scope.vinv || scope.mtatVcenter || scope.esxi);
-    wizEl('wizardAdminBlock').hidden = !(scope.vdt || scope.quick);
-    wizEl('wizardApplianceBlock').hidden = !scope.vdt;
+    wizEl('wizardAdminBlock').hidden = !(scope.quick || (scope.vdt && wizardVdtPackageReady && !wizardVdtManual));
+    wizEl('wizardApplianceBlock').hidden = !(scope.vdt && wizardVdtPackageReady && !wizardVdtManual);
+    wizEl('wizardVdtDiscoverBlock').hidden = !(scope.vdt && wizardVdtPackageReady && !wizardVdtManual);
+    wizEl('wizardVdtReviewSetup').hidden = !(scope.vdt && wizardVdtPackageReady && !wizardVdtManual);
+    wizEl('wizardVdtRunReview').hidden = !(scope.vdt && wizardVdtPackageReady && !wizardVdtManual);
+    wizEl('wizardVdtManualStatus').hidden = !(scope.vdt && wizardVdtManual);
+    wizEl('wizardVdtPackagePrompt').hidden = wizardVdtPackageReady || (!scope.vdt && !wizardVdtNeedsPackagePrompt);
     wizEl('wizMtatRetentionHelp').hidden = !scope.mtatVcenter;
     wizEl('wizardMtatSourceBlock').hidden = !scope.mtat;
     wizEl('wizardMtatModeBlock').hidden = !scope.mtatUpstream;
-    wizEl('wizardMtatUpstreamScope').hidden = !scope.mtatUpstream;
+    wizEl('wizardMtatUpstreamScope').hidden = !scope.mtatUpstream || !scope.mtatLive;
+    wizEl('wizardMtatOfflineLink').hidden = !scope.mtatUpstream || scope.mtatLive;
     wizEl('wizardMtatEmbeddedOptions').hidden = !scope.mtat || scope.mtatUpstream;
     wizEl('wizardMtatUpstreamOptions').hidden = !scope.mtatUpstream || !scope.mtatLive;
     wizEl('wizMtatSource').disabled = scope.mtatUpstream && !scope.mtatLive;
@@ -234,31 +362,26 @@ JS_WIZARD = r"""
     wizEl('wizardOpsBlock').hidden = !scope.mtatLive || scope.mtatVcenter;
     wizEl('wizMtatRangeHint').textContent = scope.mtatVcenter ? 'Historical windows require retained Level 2 or higher statistics. The most detailed available history is selected automatically; real-time is the fallback.' : 'History is read from VCF Operations retention. A real-time snapshot uses its latest available sample. VM eligibility is not assessed.';
     wizEl('wizardEsxiDiscover').hidden = !scope.esxi;
-    var inventoryScope = wizEl('wizardClusterBlock');
-    if (!wizEl('wizardInventoryScopeDetails')) {
-      var details = document.createElement('details'); details.id = 'wizardInventoryScopeDetails';
-      var summary = document.createElement('summary'); summary.textContent = 'Inventory scope (vCenter only)';
-      inventoryScope.before(details); details.append(summary);
-      var note = document.createElement('p'); note.className = 'clr-hint'; note.textContent = 'Inventory reads vCenter directly. Its scope is separate from MTAT: Operations cluster IDs cannot scope vCenter Inventory. Discover Inventory clusters here when Inventory is selected.';
-      details.append(note, inventoryScope);
-    }
-    wizEl('wizardInventoryScopeDetails').open = !scope.mtatUpstream;
-    wizEl('wizardInventoryScopeDetails').hidden = !(scope.vinv || (scope.mtatVcenter && !scope.mtatUpstream));
-    wizEl('wizardClusterBlock').hidden = !(scope.vinv || (scope.mtatVcenter && !scope.mtatUpstream));
-    wizEl('wizardHclSkip').hidden = wizardHclNeeded();
-    wizEl('wizardHclActive').hidden = !wizardHclNeeded();
-    var hclButton = document.querySelector('[data-wizard-step="' + wizardHclStep + '"]');
-    if (hclButton) hclButton.classList.toggle('step-complete', !wizardHclNeeded());
+    wizEl('wizardTargetsSlot').hidden = scope.esxi;
+    wizEl('wizardClusterBlock').hidden = !scope.vinv;
+    wizEl('wizUseInventoryCluster').hidden = !scope.vinv || !wizEl('wizCluster').value;
+    wizEl('wizardMtatVcenterScope').hidden = !(scope.mtatVcenter && !scope.mtatUpstream);
+    wizEl('wizardMtatOpsScope').hidden = !(scope.mtatLive && !scope.mtatVcenter && !scope.mtatUpstream);
+    wizEl('wizardHostHeading').textContent = scope.esxi ? 'ESXi hosts' : 'BMC discovery';
     applyWizardSavedDefaults();
     wizEl('credentialsTestActions').hidden = location.hash === '#scan-wizard' && !(scope.vcfr && !scope.esxi);
     wizEl('wizardBmcTestSlot').hidden = !(scope.vcfr && !scope.esxi);
+    wizEl('wizardBmcAuthSection').hidden = !(scope.vcfr && !scope.esxi);
     syncWizardConnectionTest();
+    syncWizardBmcAuthGate();
     if (wizEl('execRemote') && wizEl('execLocal')) {
       wizEl('execRemote').checked = scope.jump;
       wizEl('execLocal').checked = !scope.jump;
       wizEl('execRemote').dispatchEvent(new Event('change', {bubbles:true}));
     }
     wizEl('wizardJumpSetup').hidden = !scope.jump;
+    updateWizardRoute(scope);
+    renderWizardNavigation();
   }
   function wizardMtatVersionKey(version) {
     return String(version || '').match(/\d+|[A-Za-z]+/g) || ['0'];
@@ -272,6 +395,18 @@ JS_WIZARD = r"""
       if (order) return order;
     }
     return 0;
+  }
+  function setWizardMtatPolicyDefault(policies) {
+    var select = wizEl('wizMtatPolicy');
+    var supported = Array.isArray(policies) ? policies.filter(function (policy) {
+      return Array.from(select.options).some(function (option) { return option.value === policy; });
+    }) : [];
+    if (!supported.length) supported = ['mtat-3.2'];
+    Array.from(select.options).forEach(function (option) {
+      option.disabled = supported.indexOf(option.value) < 0;
+      option.hidden = option.disabled;
+    });
+    if (!wizardMtatPolicyChanged) select.value = supported[supported.length - 1];
   }
   async function loadNewestMtatEngine() {
     if (wizardMtatDefaultLoading || wizardMtatDefaultLoaded || location.hash !== '#scan-wizard') return;
@@ -292,8 +427,10 @@ JS_WIZARD = r"""
       var option = Array.from(engine.options).find(function (item) { return item.value === 'upstream'; });
       if (option) option.textContent = 'Installed MTAT ' + selected.version;
       if (wizardMtatEngineChanged) { wizardMtatDefaultLoaded = true; return; }
-      var activation = await postJsonOk('/api/plugins/mtat/upstream/activate', {folder:selected.folder});
+      var activation = await postJsonOk('/api/plugins/mtat/upstream/activate', {folder:selected.folder, acknowledged:true});
       if (!activation || activation.active !== true) throw new Error('The selected installed MTAT package could not be activated.');
+      setWizardMtatPolicyDefault(activation.policies);
+      if (wizardMtatEngineChanged) { wizardMtatDefaultLoaded = true; return; }
       engine.value = 'upstream';
       engine.dispatchEvent(new Event('change', {bubbles:true}));
       wizEl('wizMtatUpstreamStatus').textContent = (preferred ? 'Loaded the MTAT version selected in Plugins: ' : 'Loaded newest installed MTAT engine: ') + selected.version + '. Choose the source and connect to discover clusters.';
@@ -327,20 +464,39 @@ JS_WIZARD = r"""
   }
   function wizardError(message) {
     var error = wizEl('wizardError');
-    error.textContent = message || '';
+    var probeButton = wizEl('discoverBtn');
+    var probeError = wizardStep === 2 && message === 'Probe hosts before continuing. Enter a BMC range, then select Probe Hosts.';
+    if (probeError) {
+      error.innerHTML = 'Probe hosts before continuing. Enter a BMC range, then select <a href="#discoverBtn" data-wizard-probe-link>Probe Hosts</a>.';
+      probeButton.classList.remove('btn-outline');
+      probeButton.classList.add('btn-primary', 'pulse-highlight');
+      probeButton.scrollIntoView({block:'center', behavior:'smooth'});
+    } else {
+      error.textContent = message || '';
+      probeButton.classList.remove('btn-primary', 'pulse-highlight');
+      probeButton.classList.add('btn-outline');
+    }
     toggle(error, !!message);
     if (message) {
-      if (wizardStep === 2 && wizardRoCertificateError && message === wizardRoCertificateError) {
+      if (wizardStep === 6 && wizardRoCertificateError && message === wizardRoCertificateError) {
         wizEl('wizRoReviewCert').focus();
         wizEl('wizRoCertAction').scrollIntoView({block:'center'});
-      } else if (wizardStep === 2 && message === wizardClusterSelectionMessage) {
-        wizEl('wizCluster').focus();
-        wizEl('wizCluster').scrollIntoView({block:'center'});
+      } else if (wizardStep === 9 && message === wizardClusterSelectionMessage) {
+        wizEl('wizMtatCluster').focus();
+        wizEl('wizMtatCluster').scrollIntoView({block:'center'});
       } else error.focus();
     }
     var current = document.querySelector('[data-wizard-step="' + wizardStep + '"]');
     if (current) current.classList.toggle('step-error', !!message);
   }
+  wizEl('wizardError').addEventListener('click', function(event) {
+    var link = event.target.closest('[data-wizard-probe-link]');
+    if (!link) return;
+    event.preventDefault();
+    var button = wizEl('discoverBtn');
+    button.focus();
+    button.scrollIntoView({block:'center', behavior:'smooth'});
+  });
   function wizardHclWarning() {
     if (!wizardHclNeeded()) return '';
     var meta = hclStatusMeta;
@@ -377,15 +533,16 @@ JS_WIZARD = r"""
     var rows = [
       ['Collect', tools.join(', ') || 'Nothing selected'],
       ['Hardware depth', scope.vcfr ? 'Readiness full' : 'Not used'],
-      ['MTAT scope', scope.mtat ? (scope.mtatUpstream ? (scope.mtatLive ? Array.from(wizEl('wizMtatClusters').selectedOptions).map(function (option) { return option.textContent; }).join(', ') : 'Selected saved dataset') : (scope.mtatVcenter ? 'Selected vCenter cluster' : (wizEl('wizOpsCluster').value.trim() || 'All accessible Operations clusters'))) : 'Not used'],
+      ['MTAT scope', scope.mtat ? (scope.mtatUpstream ? (scope.mtatLive ? Array.from(wizEl('wizMtatClusters').selectedOptions).map(function (option) { return option.textContent; }).join(', ') : 'Selected saved dataset') : (scope.mtatVcenter ? Array.from(wizEl('wizMtatCluster').selectedOptions).map(function (option) { return option.textContent; }).join(', ') : (wizEl('wizOpsCluster').value.trim() || 'All accessible Operations clusters'))) : 'Not used'],
       ['Targets', scope.esxi ? (wizEl('wizEsxiListStatus').textContent || 'ESXi hosts') : (selected.length ? selected.join(', ') : (wizEl('rangeInput').value.trim() || 'Not entered'))],
-      ['Cluster', wizEl('wizCluster') && !wizEl('wizardClusterBlock').hidden ? wizEl('wizCluster').selectedOptions[0].textContent : 'Not used'],
+      ['Inventory scope', scope.vinv ? (wizEl('wizCluster').selectedOptions[0]?.textContent || '') : 'Not used'],
       ['Vault', scope.vault || scope.jump ? 'On' : 'Off'],
       ['Execution', scope.jump ? 'Jump host' : 'This workstation'],
       ['Scheduling', wizOn('wizOverlap') ? 'Host scan alongside Inventory, then MTAT' : 'Sequential'],
       ['HCL', wizardHclNeeded() ? (wizardHclWarning() || 'Current local compatibility database') : 'Not used'],
       ['Output folder', wizEl('outdirInput').value.trim()]
     ];
+    if (scope.vdt && wizardVdtManual) rows.push(['VDT collection', 'Manual only: ' + (wizEl('wizardVdtSetupStatus').textContent || 'Use Plugins → VDT')]);
     var list = wizEl('wizardReview');
     list.replaceChildren();
     rows.forEach(function(row) {
@@ -393,6 +550,24 @@ JS_WIZARD = r"""
       var detail = document.createElement('dd'); detail.textContent = row[1];
       list.append(term, detail);
     });
+    var vdtReview = wizEl('wizardVdtReview');
+    vdtReview.replaceChildren();
+    if (scope.vdt && wizardVdtPackageReady && !wizardVdtManual && wizardVdtSelection) {
+      var vdtRows = [
+        ['Appliance', wizardVdtHost() + ':' + wizEl('wizAppPort').value],
+        ['vCenter version', wizardVdtVersion || 'Selected by discovery'],
+        ['Installation folder', wizardVdtSelection.selected_folder || 'Not selected'],
+        ['Product', 'vCenter'],
+        ['Scope', 'Reviewed VDT 2.3.2 for vCenter check set; partial VDT evidence'],
+        ['SSH fingerprint', wizardVdtFingerprint],
+        ['Authentication', 'Separate SSH and SSO credentials supplied for this run only'],
+        ['Output folder', wizEl('outdirInput').value.trim()]
+      ];
+      vdtRows.forEach(function(row) {
+        var term = document.createElement('dt'), value = document.createElement('dd');
+        term.textContent = row[0]; value.textContent = row[1]; vdtReview.append(term, value);
+      });
+    }
   }
   function syncWizardRunAvailability() {
     var blocked = wizardBusy || !!_scanRunning || !!_hardwareStartPending;
@@ -400,26 +575,43 @@ JS_WIZARD = r"""
     wizEl('wizardRunBtn').disabled = blocked || (wizardScope().vcfr && wizEl('runBtn').disabled);
   }
   setInterval(function() { if (location.hash === '#scan-wizard') syncWizardRunAvailability(); }, 1000);
+  function renderWizardNavigation() {
+    var current = wizardRoute.indexOf(wizardStep);
+    var hostStep = wizEl('wizardHostHeading').textContent;
+    var hostItem = document.querySelector('[data-wizard-step="2"]').closest('li');
+    var trustItem = document.querySelector('[data-wizard-step="6"]').closest('li');
+    if (wizardRoute.includes(2) && wizardRoute.indexOf(2) > wizardRoute.indexOf(6) && wizardRoute.includes(6)) {
+      if (trustItem.nextElementSibling !== hostItem) trustItem.after(hostItem);
+    } else if (hostItem.nextElementSibling !== trustItem) trustItem.before(hostItem);
+    document.querySelectorAll('[data-wizard-step]').forEach(function(button) {
+      var step = Number(button.dataset.wizardStep);
+      var position = wizardRoute.indexOf(step);
+      var label = step === 2 ? hostStep : button.dataset.stepLabel;
+      button.closest('li').hidden = position < 0;
+      if (position >= 0) button.textContent = (position + 1) + '. ' + label;
+      button.disabled = position < 0 || !wizardReached.includes(step) || wizardBusy;
+      button.classList.toggle('step-complete', position >= 0 && position < current);
+      if (step === wizardStep) button.setAttribute('aria-current', 'step');
+      else button.removeAttribute('aria-current');
+    });
+    wizEl('wizardStepStatus').textContent = 'Step ' + (current + 1) + ' of ' + wizardRoute.length;
+  }
   function renderWizard(focus) {
+    var enteringTrust = wizardStep === 6 && wizardRenderedStep !== 6;
     var enteringOptions = wizardStep === 4 && wizardRenderedStep !== 4;
     wizardRenderedStep = wizardStep;
     if (enteringOptions && wizardScope().mtat) wizardWindowProbe = probeWizardMtatWindows();
     syncScopeControls();
     document.querySelectorAll('[data-wizard-panel]').forEach(function(panel) { panel.hidden = Number(panel.dataset.wizardPanel) !== wizardStep; panel.inert = wizardBusy; });
-    document.querySelectorAll('[data-wizard-step]').forEach(function(button) {
-      var index = Number(button.dataset.wizardStep);
-      button.disabled = index > wizardReached || wizardBusy;
-      if (index === wizardHclStep && !wizardHclNeeded()) button.classList.add('step-complete');
-      else button.classList.toggle('step-complete', index < wizardStep);
-      if (index === wizardStep) button.setAttribute('aria-current', 'step');
-      else button.removeAttribute('aria-current');
-    });
-    wizEl('wizardStepStatus').textContent = 'Step ' + (wizardStep + 1) + ' of 6';
     wizEl('wizardBackBtn').disabled = wizardStep === 0 || wizardBusy;
     syncWizardRunAvailability();
     wizEl('wizardNextBtn').hidden = wizardStep === wizardLastStep;
     wizEl('wizardNextBtn').disabled = wizardBusy || (wizardStep === 4 && wizardScope().mtat && wizardWindowProbePending);
     wizEl('wizardRunBtn').hidden = wizardStep !== wizardLastStep;
+    if (enteringTrust && !wizardClusterReady && !wizardRoCertificateError &&
+        (wizardScope().vinv || (wizardScope().mtatVcenter && !wizardScope().mtatUpstream))) {
+      discoverWizardClusters();
+    }
     updateWizardHcl();
     if (wizardStep === wizardLastStep) wizardReview();
     if (focus) {
@@ -489,31 +681,54 @@ JS_WIZARD = r"""
     if (missing.length) return 'Review or pin certificates for ' + missing.length + ' selected BMC(s): ' + missing.slice(0, 5).join(', ') + '.';
     return '';
   }
+  function syncWizardBmcAuthGate() {
+    var blocked = !wizOn('ignoreTlsChk') && !!wizardBmcTrustError();
+    ['testCredsBtn', 'validateFleetCredsBtn'].forEach(function(id) {
+      var button = wizEl(id);
+      if (button && blocked) button.disabled = true;
+    });
+    var status = wizEl('testCredsStatus');
+    if (status && blocked) status.textContent = 'Accept or pin the selected BMC certificates before verifying credentials.';
+  }
   document.addEventListener('bmc-trust-change', function() {
     if (wizardStep !== 2 || !wizardScope().vcfr || wizardScope().esxi) return;
     var previouslyBlocked = wizardTlsBlocked;
     var error = wizardBmcTrustError();
     if (previouslyBlocked) { wizardTlsBlocked = !!error; wizardError(error); }
+    syncWizardBmcAuthGate();
   });
   function validateWizardStep(step) {
     var scope = wizardScope();
     if (step === 0 && !(scope.vcfr || scope.vinv || scope.mtat || scope.vdt || scope.quick)) return 'Select at least one discovery or diagnostic tool to continue.';
     if (step === 1) {
       applyWizardSavedDefaults();
-      if (scope.mtatLive && !scope.mtatVcenter && wizOn('wizOpsVerifyTls') && wizardOpsTrustEndpoint !== wizardOpsEndpointOrigin()) return wizardFieldError('wizOpsReviewCert', 'Review and explicitly trust the Operations TLS certificate before continuing.');
       if ((scope.vault || scope.jump) && (!_vaultState.unlocked || wizEl('useVaultChk').disabled)) return 'Create or unlock the credential vault before using it.';
-      if (scope.vcfr && !scope.esxi && !wizOn('wizardBmcUseSaved') && !wizEl('useVaultChk').checked && wizEl('sameCredsChk').checked && !wizEl('passwordInput').value.trim()) return wizardFieldError('passwordInput', 'Enter the BMC password, or turn on the credential vault.');
-      if (scope.esxi && (!wizEl('wizEsxiHost').value.trim() || !wizEl('wizEsxiKey').value.trim() || !wizEl('wizEsxiBmcUser').value.trim() || !wizEl('wizEsxiBmcPass').value)) return 'Enter one ESXi address, its reviewed public host key, and separate BMC credentials.';
-      if (scope.esxi && !wizEl('wizEsxiUser').value.trim()) return wizardFieldError('wizEsxiUser', 'Enter the ESXi SSH username.');
-      if (scope.esxi && !wizEl('wizEsxiPass').value.trim()) return wizardFieldError('wizEsxiPass', 'Enter the ESXi SSH password.');
+      if (scope.vcfr && !scope.esxi && !wizOn('wizardBmcUseSaved')) {
+        var targets = Array.from(document.querySelectorAll('.host-chk:checked')).map(function(item) { return item.dataset.ip; });
+        if (!targets.length) targets = wizEl('rangeInput').value.trim().split(/[\\s,]+/).filter(Boolean);
+        if (wizOn('useVaultChk')) {
+          if (!_vaultState.unlocked || Number(_vaultState.entry_count || 0) < 1) return 'The Credential Vault is not active with saved BMC credentials. Enter a BMC password or select a saved BMC account.';
+        } else if (wizOn('sameCredsChk')) {
+          if (!wizEl('passwordInput').value.trim()) return wizardFieldError('passwordInput', 'Enter the BMC password before starting the scan, or select a saved BMC account.');
+        } else {
+          var perHostPasses = Object.create(null);
+          wizEl('perHostRows').querySelectorAll('input[data-field="pass"]').forEach(function(field) { perHostPasses[field.dataset.ip] = field.value.trim(); });
+          var missingPassword = targets.filter(function(ip) { return !(perHostPasses[ip] || wizEl('passwordInput').value.trim()); });
+          if (missingPassword.length) return 'Enter BMC passwords for all selected hosts before starting the scan, or select a saved BMC account.';
+        }
+      }
       if ((scope.vinv || scope.mtatVcenter || scope.esxi) && !wizEl('wizRoEndpoint').value.trim()) return wizardFieldError('wizRoEndpoint', 'Enter a vCenter hostname or HTTPS URL without embedded credentials (for example, vc-01.rainpole.net).');
       if ((scope.vinv || scope.mtatVcenter || scope.esxi) && !wizOn('wizRoUseSaved') && !wizEl('wizRoPass').value.trim()) return wizardFieldError('wizRoPass', 'Enter the password, or select a saved read-only instance.');
       if (scope.mtatLive && !scope.mtatVcenter && !wizEl('wizOpsEndpoint').value.trim()) return wizardFieldError('wizOpsEndpoint', 'Enter the VCF Operations HTTPS endpoint.');
       if (scope.mtatLive && !scope.mtatVcenter && !wizOn('wizOpsUseSaved') && !wizEl('wizOpsPass').value) return wizardFieldError('wizOpsPass', 'Enter the Operations password or use saved credentials.');
-      if ((scope.vdt || scope.quick) && !wizEl('wizAdminEndpoint').value.trim()) return wizardFieldError('wizAdminEndpoint', 'Enter a vCenter hostname or HTTPS URL without embedded credentials (for example, vc-01.rainpole.net).');
-      if ((scope.vdt || scope.quick) && !wizOn('wizAdminUseSaved') && !wizEl('wizAdminPass').value.trim()) return wizardFieldError('wizAdminPass', 'Enter the administrator password, or select a saved Administrator instance.');
-      if (scope.vdt && !wizEl('wizAppHost').value.trim()) return wizardFieldError('wizAppHost', 'Enter the VDT appliance hostname.');
-      if (scope.vdt && !wizEl('wizAppPass').value.trim()) return wizardFieldError('wizAppPass', 'Enter the appliance SSH password. It is separate from vCenter SSO.');
+      if ((scope.quick || (scope.vdt && wizardVdtPackageReady && !wizardVdtManual)) && !wizEl('wizAdminEndpoint').value.trim()) return wizardFieldError('wizAdminEndpoint', 'Enter a vCenter hostname or HTTPS URL without embedded credentials (for example, vc-01.rainpole.net).');
+      if ((scope.quick || (scope.vdt && wizardVdtPackageReady && !wizardVdtManual)) && !wizOn('wizAdminUseSaved') && !wizEl('wizAdminPass').value.trim()) return wizardFieldError('wizAdminPass', 'Enter the administrator password, or select a saved Administrator instance.');
+      if (scope.vdt && !wizardVdtPackageReady) return 'Install a validated VDT package before continuing.';
+      if (scope.vdt && wizardVdtPackageReady && !wizardVdtSelection) return 'Discover the VDT package and appliance before continuing.';
+      if (scope.vdt && wizardVdtPackageReady && !wizardVdtManual && wizOn('wizAdminUseSaved') && !pluginCredentials.ready('wizAdmin')) return 'Select an Administrator instance in the credential vault, or enter credentials for this run.';
+      if (scope.vdt && wizardVdtPackageReady && !wizardVdtManual && !wizardVdtHost()) return wizardFieldError('wizAppHost', 'Enter the VDT appliance hostname or select an Administrator instance.');
+      if (scope.vdt && wizardVdtPackageReady && !wizardVdtManual && !wizEl('wizAppPass').value.trim()) return wizardFieldError('wizAppPass', 'Enter the appliance SSH password. It is separate from vCenter SSO.');
+      if (scope.vdt && wizardVdtPackageReady && !wizardVdtManual && !wizardVdtPreflight) return 'Verify the SSH fingerprint and pass VDT preflight before continuing.';
       if (scope.jump && !wizOn('wizardJumpUseSaved')) return 'Save a jump host with its reviewed SSH key, or choose a saved jump host before continuing.';
     }
     if (step === 2) {
@@ -523,10 +738,21 @@ JS_WIZARD = r"""
         wizardTlsBlocked = !!trustError;
         if (trustError) return trustError;
       }
-      if (scope.esxi && !wizEl('wizEsxiHost').value.trim()) return 'List ESXi hosts from vCenter, or enter ESXi addresses in the target field.';
-      if ((scope.vinv || (scope.mtatVcenter && !scope.mtatUpstream)) && !wizardClusterReady) return wizardRoCertificateError || wizardClusterError || 'Select Discover clusters on this step. That check also verifies the read-only vCenter account.';
-      if (scope.mtatVcenter && !scope.mtatUpstream && !wizEl('wizCluster').value) return wizardFieldError('wizCluster', wizardClusterSelectionMessage);
-      if (scope.mtatUpstream) { var upstreamError = mtatUpstream.validate(); if (upstreamError) return upstreamError; }
+      if (scope.esxi && !wizEl('wizEsxiHost').value.trim()) return 'List ESXi hosts from vCenter, or enter one ESXi address.';
+      if (scope.esxi && (!wizEl('wizEsxiKey').value.trim() || !wizEl('wizEsxiBmcUser').value.trim() || !wizEl('wizEsxiBmcPass').value)) return 'Enter the reviewed ESXi public host key and separate BMC credentials.';
+      if (scope.esxi && !wizEl('wizEsxiUser').value.trim()) return wizardFieldError('wizEsxiUser', 'Enter the ESXi SSH username.');
+      if (scope.esxi && !wizEl('wizEsxiPass').value.trim()) return wizardFieldError('wizEsxiPass', 'Enter the ESXi SSH password.');
+    }
+    if (step === 6 && wizardRoCertificateError) return wizardRoCertificateError;
+    if (step === 7) {
+      if (scope.mtatLive && !scope.mtatVcenter && wizOn('wizOpsVerifyTls') && (!wizardOpsPin || wizardOpsTrustEndpoint !== wizardOpsEndpointOrigin())) return wizardFieldError('wizOpsReviewCert', 'Review and explicitly trust the Operations TLS certificate before continuing.');
+    }
+    if (step === 8 || (step === 9 && scope.mtatVcenter && !scope.mtatUpstream)) {
+      if (!wizardClusterReady) return wizardClusterError || 'Discover clusters with the read-only vCenter account before continuing.';
+    }
+    if (step === 9) {
+      if (scope.mtatVcenter && !scope.mtatUpstream && !wizEl('wizMtatCluster').selectedOptions.length) return wizardFieldError('wizMtatCluster', wizardClusterSelectionMessage);
+      if (scope.mtatUpstream && !wizEl('wizMtatClusters').selectedOptions.length) return 'Discover and select at least one MTAT cluster.';
     }
     if (step === wizardHclStep && wizardHclNeeded()) {
       if (hclStatusPending) return 'Wait for the HCL check to finish.';
@@ -541,6 +767,17 @@ JS_WIZARD = r"""
       if (scope.vcfr && !scope.esxi && (!Number.isInteger(threads) || threads < 1 || threads > 32)) return wizardFieldError('threadsInput', 'Concurrent hosts must be a whole number from 1 through 32.');
     }
     return '';
+  }
+  function wizardVcenterTlsFailure(error) {
+    var code = error.data && error.data.error_code;
+    return ['tls_certificate','certificate_pin_mismatch','certificate_pin_invalid'].includes(code) ||
+      /certificate verification failed|certificate.*(?:changed|mismatch)|pin mismatch/i.test(error.message || '');
+  }
+  function returnToVcenterTrust(message) {
+    wizardCertificateAttention(message);
+    wizardStep = 6;
+    renderWizard(true);
+    wizardError(message);
   }
   function wizardCertificateAttention(message) {
     wizardRoCertificateError = message || '';
@@ -569,6 +806,10 @@ JS_WIZARD = r"""
       wizardRoPin = '';
       wizardRoReviewed = null;
       wizardClusterReady = false;
+      wizEl('wizCluster').replaceChildren(new Option('All clusters', ''));
+      wizEl('wizMtatCluster').replaceChildren();
+      wizEl('wizEsxiHostList').replaceChildren();
+      ['wizardVcenterStatus', 'wizClusterStatus', 'wizMtatClusterStatus'].forEach(function(id) { wizEl(id).textContent = ''; });
       wizardRoSaveChoice = '';
       wizEl('wizRoSaveBar').hidden = true;
       wizEl('wizRoCertReview').hidden = true;
@@ -636,8 +877,8 @@ JS_WIZARD = r"""
     if (scope.vcfr) stages.push(['vcfr', scope.esxi ? 'VCF-R via ESXi SSH' : 'VCF-R hardware scan']);
     if (scope.vinv) stages.push(['vinv', 'vSphere Inventory']);
     if (scope.mtat) stages.push(['mtat', 'MTAT assessment']);
-    if (scope.vdt) stages.push(['vdt', 'VDT collection']);
-    if (scope.vinv || scope.mtat) stages.push(['xlsx', 'Save combined reports']);
+    if (scope.vdt && !wizardVdtManual) stages.push(['vdt', 'VDT collection']);
+    if (scope.vinv || scope.mtat || (scope.vdt && !wizardVdtManual)) stages.push(['xlsx', 'Save combined reports']);
     var list = wizEl('wizardTimeline');
     list.replaceChildren();
     wizEl('wizardActivityLog').replaceChildren();
@@ -674,7 +915,8 @@ JS_WIZARD = r"""
     } else {
       body = wizardCredentialBody('readonly');
       body.source_kind = 'vcenter';
-      body.cluster = wizEl('wizCluster').value;
+      body.clusters = Array.from(wizEl('wizMtatCluster').selectedOptions).map(function(option) { return option.value; });
+      body.cluster = body.clusters[0] || '';
     }
     if (wizardScope().mtatUpstream) { body.policy = wizEl('wizMtatPolicy').value; body.ca_file = wizEl('wizMtatCaFile').value.trim(); return body; }
     body.range_name = rangeName || wizEl('wizMtatRange').value;
@@ -775,6 +1017,42 @@ JS_WIZARD = r"""
       return result;
     } catch (error) { wizEl('wizMtatStatus').textContent = error.message; throw error; }
   }
+  async function runWizardVdt(artifactJobs) {
+    if (!wizardVdtPreflight || !wizOn('wizardVdtEffects')) throw new Error('VDT preflight and collection effects acknowledgement are required.');
+    var body = {
+      target: {host:wizardVdtHost(), port:Number(wizEl('wizAppPort').value),
+        username:wizEl('wizAppUser').value.trim(), auth_type:'password', password:wizEl('wizAppPass').value,
+        host_key:wizardVdtHostKey},
+      folder:wizardVdtSelection.selected_folder, product:'vcenter', https_port:443,
+      sso_username:wizEl('wizAdminUser').value.trim(), sso_password:wizEl('wizAdminPass').value,
+      output_dir:wizEl('outdirInput').value.trim()
+    };
+    if (typeof pluginCredentials !== 'undefined' && pluginCredentials.active('wizAdmin')) body = pluginCredentials.payload('wizAdmin', body);
+    var started = await postJsonOk('/api/plugins/vdt/remote/run', body);
+    wizEl('wizAdminPass').value = '';
+    wizEl('wizAppPass').value = '';
+    body.sso_password = '';
+    body.target.password = '';
+    if (!started.job || !started.job.id) throw new Error('VDT collection did not return a job identifier. Check Plugins before retrying.');
+    var jobId = started.job.id;
+    while (true) {
+      var response = await get('/api/plugins/vdt/remote/status?job_id=' + encodeURIComponent(jobId));
+      var job = response && response.job;
+      if (!job || job.id !== jobId) throw new Error('VDT collection status was incomplete. Check Plugins before retrying.');
+      if (job.status === 'completed') {
+        artifactJobs.vdt = {package_hash:wizardVdtPackageHash, imported_exports:Number(job.imported_exports || 0)};
+        return job;
+      }
+      if (['failed','needs_credentials','cancelled'].indexOf(job.status) >= 0) {
+        var events = job.events || [];
+        var last = events.length ? events[events.length - 1].message : '';
+        resetWizardVdtPreparation(false);
+        throw new Error(job.warning || job.error || last || 'VDT collection ' + job.status + '.');
+      }
+      updateWizardPhase('vdt', 'running', job.stage || 'Collecting appliance diagnostics');
+      await new Promise(function(resolve) { setTimeout(resolve, 1000); });
+    }
+  }
   async function runWizardQueue() {
     var scope = wizardScope();
     var stages = queueStages();
@@ -860,7 +1138,8 @@ JS_WIZARD = r"""
         artifactJobs.mtat_job_id = mtatJob.id;
         }
       } else if (stage === 'vdt') {
-        wizEl('wizardRunStatus').textContent = 'Open Plugins, VDT, to finish appliance collection with the administrator account you entered. The wizard does not start VDT until the package check on that page passes.';
+        var vdtJob = await runWizardVdt(artifactJobs);
+        wizardActivity('VDT collection ' + vdtJob.status + (vdtJob.imported_exports ? '; imported ' + vdtJob.imported_exports + ' validated export(s)' : ''));
       } else if (stage === 'xlsx') {
         var saved = await postJsonOk('/api/wizard/artifacts', artifactJobs);
         wizardActivity('Reports saved in ' + saved.outdir);
@@ -868,7 +1147,7 @@ JS_WIZARD = r"""
           wizardActivity('Inventory reconciliation: ' + saved.inventory_matched_hosts + '/' + saved.bmc_hosts + ' scanned BMC hosts matched.' + (saved.inventory_matched_hosts < saved.bmc_hosts ? ' Review unmatched hosts and the selected vCenter cluster in the fleet report.' : ''));
         }
       }
-      updateWizardPhase(stage, stage === 'vdt' ? 'skipped' : 'done', stage === 'vdt' ? 'Continue from Plugins → VDT' : 'Finished');
+      updateWizardPhase(stage, 'done', 'Finished');
       } catch (error) {
         updateWizardPhase(stage, 'failed', error.message || 'Collection failed');
         throw error;
@@ -890,9 +1169,9 @@ JS_WIZARD = r"""
         if (failure) throw failure.reason;
         await series(stages.filter(function(entry) { return entry[0] === 'vdt' || entry[0] === 'xlsx'; }));
       } else await series(stages);
-      wizEl('wizardRunStatus').textContent = 'Selected assessments finished. Open MTAT, Inventory, or VDT from Plugins for the detailed views.';
+      wizEl('wizardRunStatus').textContent = wizardVdtManual ? 'Selected assessments finished. VDT requires manual collection; use Plugins → VDT for supported imports.' : 'Selected assessments finished. Open MTAT, Inventory, or VDT from Plugins for the detailed views.';
     } catch (error) {
-      if (artifactJobs.vinv_job_id || artifactJobs.mtat_job_id || artifactJobs.upstream_job_id || artifactJobs.upstream_dataset_id) {
+      if (artifactJobs.vinv_job_id || artifactJobs.mtat_job_id || artifactJobs.upstream_job_id || artifactJobs.upstream_dataset_id || artifactJobs.vdt) {
         updateWizardPhase('xlsx', 'running', 'Saving completed results after a phase failure');
         try {
           var partial = await postJsonOk('/api/wizard/artifacts', artifactJobs);
@@ -963,12 +1242,23 @@ JS_WIZARD = r"""
         if (typeof renderVaultState === 'function') renderVaultState();
       }
       if (run) await refreshHclStatus();
-      var first = run ? 0 : wizardStep;
-      var last = run ? 4 : wizardStep;
-      for (var step = first; step <= last; step++) {
-        if (step === wizardHclStep && !wizardHclNeeded()) continue;
+      var steps = run ? wizardRoute.slice(0, -1) : [wizardStep];
+      for (var step of steps) {
         var error = validateWizardStep(step);
-        if (error) { wizardStep = step; wizardBusy = false; renderWizard(true); wizardError(error); return; }
+        if (error) {
+          wizardStep = wizardRoCertificateError && (step === 8 || step === 9) ? 6 : step;
+          wizardBusy = false;
+          renderWizard(true);
+          wizardError(wizardStep === 6 ? wizardRoCertificateError : error);
+          return;
+        }
+      }
+      if (run && scope.vdt && !wizardVdtManual && !wizOn('wizardVdtEffects')) {
+        wizardStep = wizardLastStep;
+        wizardBusy = false;
+        renderWizard(true);
+        wizardError('Review and acknowledge the VDT collection effects before running.');
+        return;
       }
       wizardError('');
       if (run) {
@@ -978,10 +1268,9 @@ JS_WIZARD = r"""
           if (wizardWindowProbe) await wizardWindowProbe;
           await checkWizardMtat(wizardMtatBody());
         }
-        wizardStep = wizardNextIndex(wizardStep);
-        wizardReached = Math.max(wizardReached, wizardStep);
+        wizardStep = wizardRoute[wizardRoute.indexOf(wizardStep) + 1];
         if (wizardStep === wizardHclStep) refreshHclStatus();
-        if (wizardStep === 2 && (scope.vinv || scope.mtatVcenter) && !wizardClusterReady) discoverWizardClusters();
+
       }
     } catch (error) {
       wizardError(error && error.message ? error.message : 'Could not verify scan settings. Retry this step.');
@@ -1014,6 +1303,8 @@ JS_WIZARD = r"""
       wizardRoCertificateError = ''; wizardClusterError = '';
       wizardRoSaveChoice = ''; wizardBmcSavedChoice = null; wizardJumpSavedChoice = null;
       wizardTlsBlocked = false; wizardTlsLastDiagnostic = ''; wizardHclSignature = '';
+      wizardVdtNeedsPackagePrompt = false;
+      resetWizardVdtPreparation(true);
       var fields = new Set(document.querySelectorAll('#scan-wizard input, #scan-wizard select, #scan-wizard textarea'));
       wizardMounts.forEach(function(mount) { mount.node.querySelectorAll('input,select,textarea').forEach(function(field) { fields.add(field); }); });
       fields.forEach(function(field) {
@@ -1024,7 +1315,7 @@ JS_WIZARD = r"""
         } else field.value = field.type === 'password' || field.type === 'file' ? '' : field.defaultValue;
       });
       ['rangeInput','wizRoEndpoint','wizAdminEndpoint','wizOpsEndpoint','wizEsxiHost'].forEach(function(id) { if (wizEl(id)) wizEl(id).value = ''; });
-      ['hostList','perHostRows','wizCluster','wizEsxiHostList','wizMtatClusters','wizMtatRanges','wizMtatAvailability'].forEach(function(id) { if (wizEl(id)) wizEl(id).replaceChildren(); });
+      ['hostList','perHostRows','wizMtatCluster','wizCluster','wizEsxiHostList','wizMtatClusters','wizMtatRanges','wizMtatAvailability'].forEach(function(id) { if (wizEl(id)) wizEl(id).replaceChildren(); });
       ['discStatus','wizRoCertStatus','wizClusterStatus','wizEsxiListStatus','wizMtatStatus'].forEach(function(id) { if (wizEl(id)) wizEl(id).textContent = ''; });
       _discoveryRequestGeneration++;
       _discoveredHosts = []; _probedTargetRaw = ''; _pinnedThumbprints = {};
@@ -1033,7 +1324,7 @@ JS_WIZARD = r"""
       ['discSpinner','hostList','certTrustBanner','vpnWarning','progressSection','postScanActions','resultsSection'].forEach(function(id) { if (wizEl(id)) hide(wizEl(id)); });
       if (typeof resetCertTrustBanner === 'function') resetCertTrustBanner(0);
       if (typeof mtatUpstream !== 'undefined') mtatUpstream.reset();
-      wizardStep = 0; wizardReached = 0; wizardRenderedStep = -1;
+      wizardStep = 0; wizardReached = [0]; wizardRenderedStep = -1;
       clearWizardRunDisplay(); wizardError(''); wizardNote('');
       fields.forEach(function(field) { markFieldError(field, ''); });
       syncScopeControls(); syncWizardConnectionTest(); renderWizard(true);
@@ -1052,7 +1343,7 @@ JS_WIZARD = r"""
     });
     if (wizEl(closeId)) wizEl(closeId).addEventListener('click', function() { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); button.focus(); });
   }
-  [['discoveryCard','wizardTargetsSlot'], ['credentialsCard','wizardAccessSlot'], ['credentialsTestActions','wizardBmcTestSlot'], ['jumpSelectRow','wizardJumpSavedSlot'], ['hclSection','wizardHclSlot'], ['scanThreadsGroup','wizardThreadsSlot'], ['scanSetupCard','wizardOutputSlot']].forEach(function(pair) {
+  [['discoveryCard','wizardTargetsSlot'], ['credentialsCard','wizardAccessSlot'], ['credentialsTestActions','wizardBmcAuthSection'], ['jumpSelectRow','wizardJumpSavedSlot'], ['hclSection','wizardHclSlot'], ['scanThreadsGroup','wizardThreadsSlot'], ['scanSetupCard','wizardOutputSlot']].forEach(function(pair) {
     var node = document.getElementById(pair[0]);
     var home = document.createComment('scanner-control-home: ' + pair[0]);
     node.before(home);
@@ -1061,6 +1352,79 @@ JS_WIZARD = r"""
   ['discVcfr','discVinv','discMtat','discVdt','discQuick','hwBmc','hwEsxi'].forEach(function(id) {
     if (wizEl(id)) wizEl(id).addEventListener('change', function() { syncScopeControls(); });
   });
+  refreshWizardVdtCatalog().catch(function(error) {
+    wizEl('wizardVdtPackageStatus').textContent = 'Could not check installed VDT packages: ' + (error.message || 'Retry when the local server is available.');
+  });
+  wizEl('discVdt').addEventListener('change', async function() {
+    if (!this.checked) { wizardVdtNeedsPackagePrompt = false; resetWizardVdtPreparation(true); wizardVdtManual = false; syncScopeControls(); return; }
+    try {
+      var ready = await refreshWizardVdtCatalog();
+      if (!ready) {
+        this.checked = false;
+        wizardVdtNeedsPackagePrompt = true;
+        wizEl('wizardVdtPackagePrompt').hidden = false;
+        wizEl('wizardVdtPackageStatus').textContent = 'Install a package before selecting VDT diagnostics.';
+      }
+    } catch (error) {
+      this.checked = false;
+      wizardVdtNeedsPackagePrompt = true;
+      wizEl('wizardVdtPackagePrompt').hidden = false;
+      wizEl('wizardVdtPackageStatus').textContent = error.message || 'Could not check installed VDT packages.';
+    }
+    syncScopeControls();
+  });
+  wizEl('wizardVdtZip').addEventListener('change', function() {
+    wizEl('wizardVdtInstall').disabled = !this.files.length;
+  });
+  wizEl('wizardVdtInstall').addEventListener('click', async function() {
+    var file = wizEl('wizardVdtZip').files[0];
+    if (!file) return;
+    if (file.size > 32 * 1024 * 1024) { wizEl('wizardVdtPackageStatus').textContent = 'ZIP packages must be no larger than 32 MiB.'; return; }
+    this.disabled = true;
+    wizEl('wizardVdtZip').disabled = true;
+    wizEl('wizardVdtPackageStatus').textContent = 'Uploading and validating the VDT package…';
+    try {
+      var response = await fetch('/api/plugins/vdt/install', {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/zip'}, body:file});
+      var result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'VDT package installation failed.');
+      wizardVdtPackageHash = result.installed.archive_sha256 || '';
+      await refreshWizardVdtCatalog();
+      if (!wizardVdtPackageReady) throw new Error('The installer accepted the ZIP, but package discovery did not find an installation.');
+      wizardVdtNeedsPackagePrompt = false;
+      wizEl('wizardVdtPackageStatus').textContent = 'VDT package installed. SHA-256: ' + wizardVdtPackageHash + '. The wizard will keep VDT selected.';
+      wizEl('discVdt').checked = true;
+      syncScopeControls();
+    } catch (error) {
+      wizEl('discVdt').checked = false;
+      wizardVdtNeedsPackagePrompt = true;
+      wizEl('wizardVdtPackagePrompt').hidden = false;
+      wizEl('wizardVdtPackageStatus').textContent = error.message || 'VDT package installation failed.';
+      syncScopeControls();
+    } finally {
+      wizEl('wizardVdtZip').value = '';
+      wizEl('wizardVdtZip').disabled = false;
+      wizEl('wizardVdtInstall').disabled = true;
+    }
+  });
+  wizEl('wizardVdtPrepare').addEventListener('click', async function() {
+    this.disabled = true;
+    wizEl('wizardVdtSetupStatus').textContent = 'Preparing the VDT check…';
+    try { await prepareWizardVdt(); }
+    catch (error) { wizEl('wizardVdtSetupStatus').textContent = error.message || 'VDT discovery or preflight failed.'; }
+    finally { this.disabled = false; syncScopeControls(); }
+  });
+  wizEl('wizardVdtTrust').addEventListener('change', function() {
+    wizardVdtPreflight = false;
+    wizEl('wizardVdtEffects').checked = false;
+    wizEl('wizardVdtPreflightStatus').textContent = 'Trust changed. Run VDT preflight again before continuing.';
+  });
+  ['wizAppHost','wizAppPort','wizAppUser','wizAppPass','wizAdminEndpoint','wizAdminUser','wizAdminPass'].forEach(function(id) {
+    wizEl(id).addEventListener('input', function() { resetWizardVdtPreparation(true); });
+  });
+  ['wizAdminUseSaved','wizAdminSavedInstance'].forEach(function(id) {
+    wizEl(id).addEventListener('change', function() { resetWizardVdtPreparation(true); });
+  });
+  wizEl('outdirInput').addEventListener('input', function() { wizEl('wizardVdtEffects').checked = false; });
   wizEl('useJumpSlide').addEventListener('change', async function() {
     wizardJumpSavedChoice = null;
     if (this.checked && !wizOn('useVaultSlide')) {
@@ -1078,6 +1442,9 @@ JS_WIZARD = r"""
     } else if (this.checked) wizardNote('');
     syncScopeControls();
     if (this.checked) await ensureWizardVault();
+  });
+  wizEl('wizardCreateVault').addEventListener('click', function() {
+    openAndHighlightVault(_vaultState.exists ? 'vaultUnlockPass' : 'vaultNewPass1');
   });
   wizEl('wizSameVcenter').addEventListener('change', function() {
     if (this.checked) wizEl('wizAdminEndpoint').value = wizEl('wizRoEndpoint').value;
@@ -1142,7 +1509,8 @@ JS_WIZARD = r"""
       wizardClusterReady = false;
       wizEl('wizRoCertReview').hidden = true;
       wizEl('wizRoCertStatus').textContent = reviewed.identity.id ? 'Trusted fingerprint saved in the encrypted vault.' : 'Certificate trusted for this run. Save the account after discovery to retain its fingerprint in the vault.';
-      if (wizardScope().vinv || wizardScope().mtatVcenter) await discoverWizardClusters();
+      wizardCertificateAttention('');
+      if (!wizEl('wizardVcenterCheck').hidden) await discoverWizardClusters();
     } catch (error) { wizEl('wizRoCertStatus').textContent = error.message || 'Could not save certificate trust. Trust was not accepted.'; }
     finally { this.disabled = false; }
   });
@@ -1151,47 +1519,63 @@ JS_WIZARD = r"""
     var generation = ++wizardDiscoveryGeneration;
     wizardClusterReady = false;
     wizardClusterError = '';
-    wizEl('wizClusterStatus').textContent = 'Connecting with the read-only account and listing clusters…';
+    wizEl('wizardVcenterStatus').textContent = wizEl('wizMtatClusterStatus').textContent = wizEl('wizClusterStatus').textContent = 'Connecting with the read-only account and listing clusters…';
     try {
       var data = await postJsonOk('/api/plugins/vinv/preflight', body);
       if (generation !== wizardDiscoveryGeneration) return;
       if (!data.ready) throw new Error(data.error || 'vCenter connection blocked.');
-      var select = wizEl('wizCluster');
-      var previous = select.value;
-      select.replaceChildren(new Option(wizardScope().mtatVcenter ? 'Select one cluster (required for MTAT)' : 'All clusters', ''));
-      (data.clusters || []).forEach(function(item) { select.add(new Option(item.name + ' (' + item.id + ')', item.id)); });
-      if (data.clusters && data.clusters.length === 1) select.value = data.clusters[0].id;
-      else if (previous) select.value = previous;
+      var clusters = data.clusters || [];
+      var inventory = wizEl('wizCluster'), mtat = wizEl('wizMtatCluster');
+      var inventoryPrevious = inventory.value;
+      var mtatPrevious = Array.from(mtat.selectedOptions).map(function(option) { return option.value; });
+      inventory.replaceChildren(new Option('All clusters', ''));
+      mtat.replaceChildren();
+      clusters.forEach(function(item) {
+        var label = item.name + ' (' + item.id + ')';
+        inventory.add(new Option(label, item.id));
+        var mtatOption = new Option(label, item.id);
+        mtatOption.selected = mtatPrevious.length ? mtatPrevious.includes(item.id) : true;
+        mtat.add(mtatOption);
+      });
+      if (clusters.some(function(item) { return item.id === inventoryPrevious; })) inventory.value = inventoryPrevious;
       wizardClusterReady = true;
       markFieldError('wizCluster', '');
       wizardCertificateAttention('');
       wizardClusterError = '';
       wizardError('');
-      wizEl('wizClusterStatus').textContent = 'vCenter ' + data.server_version + ' · ' + data.host_count + ' hosts · ' + (data.clusters || []).length + ' cluster(s).';
+      wizEl('wizardVcenterStatus').textContent = wizEl('wizMtatClusterStatus').textContent = wizEl('wizClusterStatus').textContent = 'vCenter ' + data.server_version + ' · ' + data.host_count + ' hosts · ' + (data.clusters || []).length + ' cluster(s).';
       var scopeNow = wizardScope();
       if (scopeNow.vault && !wizOn('wizRoUseSaved') && wizEl('wizRoPass').value && !wizardRoSaveChoice) wizEl('wizRoSaveBar').hidden = false;
     } catch (error) {
       if (generation !== wizardDiscoveryGeneration) return;
       wizardClusterReady = false;
       wizardClusterError = error.message || 'Could not discover clusters. Check the endpoint, account, and certificate.';
-      var code = error.data && error.data.error_code;
-      var tlsFailure = ['tls_certificate','certificate_pin_mismatch','certificate_pin_invalid'].indexOf(code) >= 0 || /certificate verification failed|certificate.*(?:changed|mismatch)|pin mismatch/i.test(wizardClusterError);
+      var tlsFailure = wizardVcenterTlsFailure(error);
       wizardCertificateAttention(tlsFailure ? 'vCenter certificate trust is blocking cluster discovery. Select Review certificate below, compare the SHA-256 fingerprint, then select Trust certificate. Discovery will retry automatically.' : '');
-      wizEl('wizClusterStatus').textContent = wizardClusterError;
-      if (tlsFailure && wizardStep === 2) {
-        wizEl('wizRoReviewCert').focus();
-        wizEl('wizRoCertAction').scrollIntoView({block:'center'});
+      wizEl('wizardVcenterStatus').textContent = wizEl('wizMtatClusterStatus').textContent = wizEl('wizClusterStatus').textContent = wizardClusterError;
+      if (tlsFailure && (wizardStep === 8 || wizardStep === 9)) {
+        returnToVcenterTrust(wizardRoCertificateError);
       }
     }
   }
   wizEl('wizMtatSource').addEventListener('change', function() { wizEl('wizMtatStatus').textContent = ''; syncScopeControls(); });
   wizEl('wizMtatCaFile').addEventListener('input', function() { if (typeof mtatUpstream !== 'undefined') mtatUpstream.reset(); });
   wizEl('wizMtatRange').addEventListener('change', function() { wizEl('wizMtatStatus').textContent = ''; });
+  wizEl('wizardVcenterCheck').addEventListener('click', discoverWizardClusters);
   wizEl('wizDiscoverClusters').addEventListener('click', discoverWizardClusters);
+  wizEl('wizMtatDiscoverClusters').addEventListener('click', discoverWizardClusters);
+  wizEl('wizUseInventoryCluster').addEventListener('click', function() {
+    Array.from(wizEl('wizMtatCluster').options).forEach(function(option) { option.selected = option.value === wizEl('wizCluster').value; });
+    markFieldError('wizMtatCluster', '');
+    wizardError('');
+  });
   wizEl('wizEsxiList').addEventListener('click', async function() {
     wizEl('wizEsxiListStatus').textContent = 'Listing ESXi hosts…';
     try {
-      var data = await postJsonOk('/api/plugins/esxi-usb/targets', wizardCredentialBody('readonly'));
+      var body = wizardCredentialBody('readonly');
+      var generation = wizardDiscoveryGeneration;
+      var data = await postJsonOk('/api/plugins/esxi-usb/targets', body);
+      if (generation !== wizardDiscoveryGeneration) return;
       wizardEsxiListed = true;
       var list = wizEl('wizEsxiHostList');
       list.replaceChildren();
@@ -1207,13 +1591,19 @@ JS_WIZARD = r"""
       });
       wizEl('wizEsxiListStatus').textContent = (data.hosts || []).length + ' host(s) listed. ' + ((data.skipped || []).length ? data.skipped.length + ' skipped because BMC already captured them.' : '');
     } catch (error) {
+      if (generation !== undefined && generation !== wizardDiscoveryGeneration) return;
       wizEl('wizEsxiListStatus').textContent = error.message || 'Could not list ESXi hosts.';
+      if (wizardStep === 2 && wizardVcenterTlsFailure(error)) {
+        returnToVcenterTrust('vCenter certificate trust is blocking ESXi host listing. Review and trust the certificate, then retry List ESXi hosts.');
+      }
     }
   });
   document.addEventListener('click', async function(event) {
     if (event.target && event.target.id === 'discoverBtn') wizardBmcProbed = false;
   });
   if (wizEl('discoverBtn')) wizEl('discoverBtn').addEventListener('click', function() {
+    wizEl('discoverBtn').classList.remove('btn-primary', 'pulse-highlight');
+    wizEl('discoverBtn').classList.add('btn-outline');
     var generation = wizardDiscoveryGeneration;
     var watcher = setInterval(function() {
       if (generation !== wizardDiscoveryGeneration) { clearInterval(watcher); return; }
@@ -1236,11 +1626,11 @@ JS_WIZARD = r"""
   document.addEventListener('change', invalidateWizardRun);
   wizEl('wizardNextBtn').addEventListener('click', function() { advanceWizard(false); });
   wizEl('wizardRunBtn').addEventListener('click', function() { advanceWizard(true); });
-  wizEl('wizardBackBtn').addEventListener('click', function() { if (wizardBusy) return; wizardStep = wizardPrevIndex(wizardStep); wizardError(''); renderWizard(true); });
+  wizEl('wizardBackBtn').addEventListener('click', function() { if (wizardBusy) return; wizardStep = wizardRoute[Math.max(0, wizardRoute.indexOf(wizardStep) - 1)]; wizardError(''); renderWizard(true); });
   document.querySelectorAll('[data-wizard-step]').forEach(function(button) {
     button.addEventListener('click', function() {
       var index = Number(button.dataset.wizardStep);
-      if (wizardBusy || index > wizardReached) return;
+      if (wizardBusy || !wizardRoute.includes(index) || !wizardReached.includes(index)) return;
       wizardStep = index;
       wizardError('');
       renderWizard(true);
@@ -1338,10 +1728,12 @@ JS_WIZARD = r"""
     wizEl(id).addEventListener('change', function () {
       if (id === 'wizMtatEngine') wizardMtatEngineChanged = true;
       wizardWindowProbeGeneration += 1; wizardWindowProbePending = false;
+      mtatUpstream.reset();
       syncScopeControls();
       if (wizardScope().mtatUpstream) mtatUpstream.describe().catch(function (error) { wizEl('wizMtatUpstreamStatus').textContent = error.message; });
     });
   });
+  wizEl('wizMtatPolicy').addEventListener('change', function () { wizardMtatPolicyChanged = true; });
   ['wizOpsEndpoint','wizOpsUser','wizOpsPass','wizOpsAuthSource'].forEach(function (id) { wizEl(id).addEventListener('change', clearWizardOpsTrust); });
   ['wizMtatSource','wizRoEndpoint','wizRoUser','wizRoPass','wizOpsEndpoint','wizOpsUser','wizOpsPass','wizVerifyTls','wizOpsVerifyTls'].forEach(function (id) {
     wizEl(id).addEventListener('change', function () { mtatUpstream.reset(); });
@@ -1358,6 +1750,13 @@ JS_WIZARD = r"""
   });
   wizEl('wizRoTrustCert').addEventListener('click', function () { mtatUpstream.reset(); });
   wizEl('wizMtatClusters').addEventListener('change', function () { mtatUpstream.ranges().catch(function (error) { wizEl('wizMtatUpstreamStatus').textContent = error.message; }); });
+  wizEl('wizardMtatOfflineLink').querySelector('a').addEventListener('click', function() {
+    var engine = wizEl('mtatPageEngine');
+    if (engine.value !== 'upstream') {
+      engine.value = 'upstream';
+      engine.dispatchEvent(new Event('change', {bubbles:true}));
+    }
+  });
   wizEl('wizMtatUpstreamDiscover').addEventListener('click', async function () {
     this.disabled = true;
     try { await mtatUpstream.discover(wizardMtatBody()); }

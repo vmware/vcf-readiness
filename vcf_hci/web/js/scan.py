@@ -911,13 +911,41 @@ JS_SCAN = """
   // ── Missing Password Warning Modal & Validation ──────────────────────────
   var _pendingScanProceed = null;
   var _pendingScanCancel = null;
+  var _missingVaultCredentials = false;
 
   function closeMissingPasswordModal() {
     var modal = document.getElementById('missingPasswordModal');
     if (modal) hide(modal);
+    _missingVaultCredentials = false;
+    var continueBtn = document.getElementById('continueWithoutPasswordBtn');
+    if (continueBtn) continueBtn.classList.remove('hidden');
+    var action = document.getElementById('enterPasswordModalBtn');
+    if (action) action.textContent = 'Enter Password';
     _pendingScanProceed = null;
     var cancel = _pendingScanCancel; _pendingScanCancel = null;
     if (cancel) cancel(new Error('Hardware scan start cancelled. Review credentials and run again.'));
+  }
+
+  function promptMissingVaultCredentials(missingHosts, onCancel) {
+    _missingVaultCredentials = true;
+    _pendingScanProceed = null;
+    _pendingScanCancel = onCancel || null;
+    document.querySelector('#missingPasswordModal h3').textContent = 'Missing credentials in vault';
+    document.querySelector('#missingPasswordModal .vcf-modal-body p').textContent =
+      'The Credential Vault has no matching credential for ' + missingHosts.length + ' selected host(s). The scan was not started.';
+    var textEl = document.getElementById('missingPasswordText');
+    if (textEl) textEl.textContent = 'Add an exact host entry, a matching CIDR entry, or a default credential in the vault, then start the scan again.';
+    var continueBtn = document.getElementById('continueWithoutPasswordBtn');
+    if (continueBtn) continueBtn.classList.add('hidden');
+    var action = document.getElementById('enterPasswordModalBtn');
+    if (action) action.textContent = 'Add credentials in vault';
+    var list = document.getElementById('missingPasswordHostsList');
+    var wrap = document.getElementById('missingPasswordHostsWrap');
+    if (list && wrap) {
+      list.textContent = missingHosts.slice(0, 20).join(', ') + (missingHosts.length > 20 ? ' … and ' + (missingHosts.length - 20) + ' more' : '');
+      wrap.classList.remove('hidden');
+    }
+    show(document.getElementById('missingPasswordModal'));
   }
 
   function promptMissingPasswordWarning(missingHosts, onProceed, onCancel) {
@@ -1015,7 +1043,12 @@ JS_SCAN = """
   }
   var enterPasswordModalBtn = document.getElementById('enterPasswordModalBtn');
   if (enterPasswordModalBtn) {
-    enterPasswordModalBtn.addEventListener('click', navigateToPasswordAnchor);
+    enterPasswordModalBtn.addEventListener('click', function() {
+      if (_missingVaultCredentials) {
+        closeMissingPasswordModal();
+        openAndHighlightVault('vaultAddTarget');
+      } else navigateToPasswordAnchor();
+    });
   }
   var unlockVaultModalBtn = document.getElementById('unlockVaultModalBtn');
   if (unlockVaultModalBtn) {
@@ -1690,7 +1723,7 @@ JS_SCAN = """
       }
     }
 
-    promptMissingPasswordWarning(missingHosts, function() {
+    var continueWithPasswordPrompt = function() { promptMissingPasswordWarning(missingHosts, function() {
       promptCertPinBeforeScan(checkedHosts, targets, function() {
       if (_certPinOverrideTargets) {
         finalTargets = _certPinOverrideTargets;
@@ -1850,7 +1883,16 @@ JS_SCAN = """
       }
       }, onFailed);
       // cert-pin gate
-    }, onFailed);
+    }, onFailed); };
+    if (useVaultOn) {
+      fetch('/api/vault/coverage', {method:'POST', headers:{'Content-Type':'application/json'}, credentials:'same-origin', body:JSON.stringify({targets:checkedHosts.length ? checkedHosts : targets})})
+        .then(function(response) { return response.json().then(function(data) { if (!response.ok || !data.ok) throw new Error(data.error || 'Could not check vault coverage.'); return data; }); })
+        .then(function(data) {
+          if (data.unmatched && data.unmatched.length) promptMissingVaultCredentials(data.unmatched, onFailed);
+          else continueWithPasswordPrompt();
+        })
+        .catch(function(error) { showContextMessage('Could not verify Credential Vault coverage. The scan was not started. ' + (error.message || '')); onFailed(error); });
+    } else continueWithPasswordPrompt();
   }
   document.getElementById('runBtn').addEventListener('click', function() { runHardwareAssessment(); });
 

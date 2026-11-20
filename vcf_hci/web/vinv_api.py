@@ -272,8 +272,8 @@ def server_state(server: Any) -> Tuple[threading.Lock, VinvLibrary]:
         library = library or VinvLibrary()
         server.vinv_lock = lock
         server.vinv_library = library
-        if not hasattr(server, "vinv_job"):
-            server.vinv_job = None
+        if not isinstance(getattr(server, "vinv_job", None), dict):
+            server.vinv_job = {}
     return lock, library
 
 
@@ -473,13 +473,13 @@ class VinvApiMixin(_ApiMixinBase):
         job = {"id": uuid.uuid4().hex, "session": session, "stage": "queued", "completed": 0, "total": 0,
                "message": "queued", "cancel": False, "entry_id": None, "summary": None}
         with lock:
-            current = getattr(self.server, "vinv_job", None)
+            current = getattr(self.server, "vinv_job", {}).get(session)
             if current and current.get("stage") in _ACTIVE:
                 request.password.clear()
                 self._send_json({"error_code": "vinv_job_busy", "error": "A vSphere inventory job is already running."},
                                 409, extra_headers=_NO_STORE)
                 return
-            self.server.vinv_job = job
+            self.server.vinv_job[session] = job
         label = str(data.get("label") or "").strip() or request.endpoint
         logger.debug("vinv job %s queued: scope=%s pinned=%s file_info=%s", job["id"][:8], "cluster" if request.cluster else "all",
                      bool(request.certificate_pin), request.include_file_info)
@@ -542,7 +542,7 @@ class VinvApiMixin(_ApiMixinBase):
             " code=%s reference=%s" % (job.get("error_code"), job.get("reference")) if job.get("error_code") else "")
 
     def _vinv_own_job(self, session: str, job_id: str) -> Optional[dict]:
-        job = getattr(self.server, "vinv_job", None)
+        job = getattr(self.server, "vinv_job", {}).get(session)
         if not job_id or not job or job.get("id") != job_id or job.get("session") != session:
             self._send_json({"error": "Not found"}, 404, extra_headers=_NO_STORE)
             return None

@@ -178,7 +178,7 @@ This explicit deployment workflow writes its own temporary files and outputs. It
 
 ## Experimental MTAT workload assessment
 
-Experimental MTAT is a separate access boundary from native BMC collection, jump-host scratch, and managed VDT. `MTAT_PANEL` in `vcf_hci/web/mtat_html.py` and `MtatApiMixin` in `vcf_hci/web/mtat_api.py` exist. The mixin refuses preflight and job creation unless `acknowledged` is true. `VcenterAdapter._open()`, `OperationsRestAdapter._open()`, and `OperationsXlsxAdapter._start()` each raise `PermissionError` without that acknowledgement. `experimental_enabled()` returns true with no startup flag, so the running UI mounts the panel. Collection still requires the acknowledgement.
+Experimental MTAT is a separate access boundary from native BMC collection, jump-host scratch, and managed VDT. `MTAT_PANEL` in `vcf_hci/web/mtat_html.py` and `MtatApiMixin` in `vcf_hci/web/mtat_api.py` exist. The mixin refuses preflight and job creation unless `acknowledged` is true. `VcenterAdapter._open()`, `OperationsRestAdapter._open()`, and `OperationsXlsxAdapter._start()` each raise `PermissionError` without that acknowledgement. The panel is mounted without a startup flag. Collection still requires acknowledgement.
 
 The run reads one source: vCenter (`VcenterAdapter`), Operations REST (`OperationsRestAdapter`), or a local Operations workbook (`OperationsXlsxAdapter`). vCenter and Operations REST use the username and password on that `CollectionRequest` and clear the password after the connection handoff. `_password_for()` supplies a non-secret placeholder for the workbook, and `_start()` reads that local `.xlsx`.
 

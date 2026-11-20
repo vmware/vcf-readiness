@@ -413,6 +413,24 @@ class SessionApiMixin(_ApiMixinBase):
         ca_bundle = body.get("ca_bundle", None) or None
         pinned_thumbprints = body.get("pinned_thumbprints", None) or None
         use_vault = bool(body.get("use_vault", False))
+        is_remote = False
+        try:
+            remote_value = self._is_remote_server()
+            if isinstance(remote_value, bool):
+                is_remote = remote_value
+        except Exception:
+            pass
+        ca_data = None
+        if is_remote and ca_bundle:
+            if not isinstance(ca_bundle, str):
+                self._send_json({"error": "Use PEM text for custom CA trust on an exposed listener."}, 400)
+                return
+            ca_bundle = ca_bundle.strip()
+            if not ca_bundle.startswith("-----BEGIN CERTIFICATE-----"):
+                self._send_json({"error": "Filesystem CA bundle paths are not accepted on an exposed listener."}, 400)
+                return
+            ca_data = ca_bundle
+            ca_bundle = None
         if not raw_ip:
             self._send_json({"error": "ip required"}, 400)
             return
@@ -421,7 +439,7 @@ class SessionApiMixin(_ApiMixinBase):
             return
 
         # Security gate: require pinned thumbprints or CA bundle if TLS verification is requested
-        if verify_ssl and not ca_bundle and not pinned_thumbprints:
+        if verify_ssl and not ca_bundle and not ca_data and not pinned_thumbprints:
             self._send_json(
                 {
                     "ok": False,
@@ -453,6 +471,8 @@ class SessionApiMixin(_ApiMixinBase):
                 body=body,
                 verify_ssl=verify_ssl,
                 ca_bundle=ca_bundle,
+                ca_data=ca_data,
+                is_remote=is_remote,
                 pinned_thumbprints=pinned_thumbprints,
                 use_vault=use_vault,
             )
@@ -498,14 +518,6 @@ class SessionApiMixin(_ApiMixinBase):
             return
 
         # Resolve credentials from vault if not supplied or use_vault explicitly set
-        is_remote = False
-        try:
-            rem = self._is_remote_server()
-            if isinstance(rem, bool):
-                is_remote = rem
-        except Exception:
-            pass
-
         if (not pwd or use_vault) and not is_remote:
             v = vault_session.get()
             if v is not None:
@@ -517,7 +529,11 @@ class SessionApiMixin(_ApiMixinBase):
             self._send_json({"ok": False, "code": 0, "detail": "Password is required (or unlock vault to use stored credentials)", "tested_ip": ip})
             return
 
-        ctx = build_ssl_context(verify_ssl=verify_ssl, ca_bundle=ca_bundle)
+        try:
+            ctx = build_ssl_context(verify_ssl=verify_ssl, ca_bundle=ca_bundle, cadata=ca_data, exposed=is_remote)
+        except ValueError as exc:
+            self._send_json({"error": str(exc)}, 400)
+            return
         auth_ok, code, detail, ssl_err_info = _probe_bmc_credentials(
             ip=ip,
             user=user,
@@ -549,6 +565,8 @@ class SessionApiMixin(_ApiMixinBase):
         body: dict,
         verify_ssl: bool,
         ca_bundle: Optional[str],
+        ca_data: Optional[str],
+        is_remote: bool,
         pinned_thumbprints: Optional[dict],
         use_vault: bool,
     ) -> None:
@@ -565,14 +583,6 @@ class SessionApiMixin(_ApiMixinBase):
                     u = str(item.get("user") or default_user).strip() or "root"
                     p = str(item.get("pass") or default_pwd)
                     creds_map[str(item["ip"])] = (u, p)
-
-        is_remote = False
-        try:
-            rem = self._is_remote_server()
-            if isinstance(rem, bool):
-                is_remote = rem
-        except Exception:
-            pass
 
         v = vault_session.get() if (use_vault and not is_remote) else None
 
@@ -601,7 +611,11 @@ class SessionApiMixin(_ApiMixinBase):
                 except Exception:
                     pass
 
-        ctx = build_ssl_context(verify_ssl=verify_ssl, ca_bundle=ca_bundle)
+        try:
+            ctx = build_ssl_context(verify_ssl=verify_ssl, ca_bundle=ca_bundle, cadata=ca_data, exposed=is_remote)
+        except ValueError as exc:
+            self._send_json({"error": str(exc)}, 400)
+            return
 
         def _test_single_host_auth(target_ip: str) -> Dict[str, Any]:
             u, p = creds_map.get(target_ip, (default_user, default_pwd))
@@ -971,6 +985,28 @@ class SessionApiMixin(_ApiMixinBase):
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
         self._send_json({"ok": True, **v.coverage(targets)})
+
+    def _api_vault_bmc_pins(self, save: bool = False) -> None:
+        if not self._vault_guard():
+            return
+        v = self._vault_or_423()
+        if v is None:
+            return
+        if not save:
+            self._send_json({"ok": True, "pins": v.bmc_pins()})
+            return
+        body = self._read_json_body()
+        pins = body.get("pins") if isinstance(body, dict) else None
+        if not isinstance(pins, dict) or len(pins) > 2048:
+            self._send_json({"ok": False, "error": "Invalid BMC certificate pins."}, 400)
+            return
+        try:
+            count = v.set_bmc_pins(pins)
+            v.save()
+        except VaultError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+        self._send_json({"ok": True, "saved": count})
 
     # ── Folder browsing and open in desktop ───────────────────────────────────
 

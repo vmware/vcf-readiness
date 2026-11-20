@@ -5,27 +5,30 @@ from vcf_hci.web.plugin_credential_html import service_picker
 
 def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
     run_disabled = "disabled" if not collector_ok else ""
-    vdt_disabled = "" if vdt_available else "disabled"
     readonly_picker = service_picker("wizRo", "scan-wizard", "wizRoEndpoint", "wizRoUser", "wizRoPass", "", "", "readonly")
     admin_picker = service_picker("wizAdmin", "scan-wizard", "wizAdminEndpoint", "wizAdminUser", "wizAdminPass", "", "", "administrator")
     ops_picker = service_picker("wizOps", "scan-wizard", "wizOpsEndpoint", "wizOpsUser", "wizOpsPass", "wizOpsSource")
     return f'''
   <section id="scan-wizard" data-app-section aria-labelledby="wizardHeading">
     <h1 id="wizardHeading" class="section-heading" tabindex="-1">Scan Wizard</h1>
-    <p class="text-muted">Choose what to collect, enter only the credentials that choice needs, then discover hosts before anything runs.</p>
+    <p class="text-muted">Choose what to collect, enter only the credentials that choice needs, then review trust and scope before starting collection.</p>
     <div class="workflow">
       <nav class="workflow-steps" aria-label="Scan setup steps">
         <ol>
-          <li><button type="button" data-wizard-step="0" aria-current="step">1. What to collect</button></li>
-          <li><button type="button" data-wizard-step="1" disabled>2. Credentials</button></li>
-          <li><button type="button" data-wizard-step="2" disabled>3. Discovery</button></li>
-          <li><button type="button" data-wizard-step="3" disabled>4. HCL readiness</button></li>
-          <li><button type="button" data-wizard-step="4" disabled>5. Options and output</button></li>
-          <li><button type="button" data-wizard-step="5" disabled>6. Review and run</button></li>
+          <li><button type="button" data-wizard-step="0" data-step-label="What to collect" aria-current="step">What to collect</button></li>
+          <li><button type="button" data-wizard-step="1" data-step-label="Credentials" disabled>Credentials</button></li>
+          <li><button type="button" data-wizard-step="2" data-step-label="BMC discovery" disabled>BMC discovery</button></li>
+          <li hidden><button type="button" data-wizard-step="6" data-step-label="vCenter trust" disabled>vCenter trust</button></li>
+          <li hidden><button type="button" data-wizard-step="7" data-step-label="Operations trust" disabled>Operations trust</button></li>
+          <li hidden><button type="button" data-wizard-step="8" data-step-label="Inventory scope" disabled>Inventory scope</button></li>
+          <li hidden><button type="button" data-wizard-step="9" data-step-label="MTAT cluster selection" disabled>MTAT cluster selection</button></li>
+          <li><button type="button" data-wizard-step="3" data-step-label="HCL readiness" disabled>HCL readiness</button></li>
+          <li><button type="button" data-wizard-step="4" data-step-label="Options and output" disabled>Options and output</button></li>
+          <li><button type="button" data-wizard-step="5" data-step-label="Review and run" disabled>Review and run</button></li>
         </ol>
       </nav>
       <div class="workflow-content">
-        <p id="wizardStepStatus" class="text-muted" role="status">Step 1 of 6</p>
+        <p id="wizardStepStatus" class="text-muted" role="status">Step 1</p>
         <div id="wizardError" class="alert alert-danger hidden" role="alert" tabindex="-1"></div>
 
         <div data-wizard-panel="0">
@@ -82,11 +85,17 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
             <legend class="clr-control-label">Appliance diagnostics</legend>
             <div class="clr-toggle-row">
               <label class="clr-toggle-label" for="discVdt">
-                <input type="checkbox" role="switch" class="clr-toggle" id="discVdt" aria-describedby="discVdtHint" {vdt_disabled}>
+                <input type="checkbox" role="switch" class="clr-toggle" id="discVdt" aria-describedby="discVdtHint">
                 <span class="ui-switch-track" aria-hidden="true"></span>
                 <span>VDT appliance diagnostics</span>
               </label>
-              <span id="discVdtHint" class="clr-check-hint">Needs an installed VDT package, appliance SSH, and a vCenter administrator account.</span>
+              <span id="discVdtHint" class="clr-check-hint">Off by default. Turn it on to check for a package or upload one, then configure appliance access.</span>
+            </div>
+            <div id="wizardVdtPackagePrompt" class="alert alert-info" hidden>
+              <p>Download VDT from <a href="https://knowledge.broadcom.com/external/article/344917/using-the-vcf-diagnostic-tool-for-vspher.html" target="_blank" rel="noopener noreferrer">Broadcom’s official VDT download page</a>, then upload the original ZIP below. Uploading does not run VDT.</p>
+              <div class="clr-form-group"><label class="clr-control-label" for="wizardVdtZip">VDT ZIP package</label><input class="clr-input" id="wizardVdtZip" type="file" accept=".zip,application/zip"></div>
+              <button class="btn btn-outline btn-sm" id="wizardVdtInstall" type="button" disabled>Install selected ZIP</button>
+              <p id="wizardVdtPackageStatus" role="status" aria-live="polite"></p>
             </div>
             <div class="clr-toggle-row">
               <label class="clr-toggle-label" for="discQuick">
@@ -100,13 +109,17 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
           </fieldset>
           <fieldset class="wizard-group">
             <legend class="clr-control-label">Vault and network routing</legend>
-            <div class="clr-toggle-row">
+            <div id="wizardVaultToggleRow" class="clr-toggle-row">
               <label class="clr-toggle-label" for="useVaultSlide">
                 <input type="checkbox" role="switch" class="clr-toggle" id="useVaultSlide" aria-describedby="useVaultSlideHint">
                 <span class="ui-switch-track" aria-hidden="true"></span>
                 <span>Use credential vault</span>
               </label>
               <span id="useVaultSlideHint" class="clr-check-hint">Unlock your existing vault now. Saved accounts will be offered by default in Credentials.</span>
+            </div>
+            <div id="wizardVaultCreateRow" class="clr-toggle-row" hidden>
+              <button type="button" class="btn btn-primary btn-sm" id="wizardCreateVault">Create Credential Vault</button>
+              <span class="clr-check-hint">Save BMC credentials and accepted certificate pins for future scans.</span>
             </div>
             <div class="clr-toggle-row">
               <label class="clr-toggle-label" for="useJumpSlide">
@@ -121,29 +134,14 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
         </div>
 
         <div data-wizard-panel="1" hidden>
-          <h2 tabindex="-1">Credentials</h2>
+          <h2 tabindex="-1">Credentials and execution</h2>
           <p class="text-muted">Only the accounts for the tools you selected are shown. Passwords stay out of the review step.</p>
           <div id="wizardBmcSavedRow" class="clr-check-row" hidden>
             <input type="checkbox" id="wizardBmcUseSaved">
             <label for="wizardBmcUseSaved">Use saved BMC credentials</label>
-            <p class="clr-hint">Saved credentials are matched to the hosts selected in Discovery. Hosts without a matching entry need credentials before scanning.</p>
+            <p class="clr-hint">Saved credentials are matched to the hosts selected in BMC discovery. Hosts without a matching entry need credentials before scanning.</p>
           </div>
           <div id="wizardAccessSlot"></div>
-          <div id="wizardEsxiCreds" hidden>
-            <h3>ESXi SSH — Dell preview</h3>
-            <p>One selected Dell host with an existing USB BMC network. Collection uses the inventory-lite profile.</p>
-            <label for="wizEsxiHost">ESXi address</label><input class="clr-input" id="wizEsxiHost" autocomplete="off">
-            <label for="wizEsxiKey">Reviewed SSH public host key (type and base64 key)</label><textarea class="clr-textarea" id="wizEsxiKey"></textarea>
-            <label for="wizEsxiBmcUser">BMC username</label><input class="clr-input" id="wizEsxiBmcUser" autocomplete="off">
-            <label for="wizEsxiBmcPass">BMC password</label><input class="clr-input" id="wizEsxiBmcPass" type="password" autocomplete="new-password">
-            <div class="clr-check-row"><input type="checkbox" id="wizEsxiVerifyTls"><label for="wizEsxiVerifyTls">Verify the BMC TLS certificate</label></div>
-            <label for="wizEsxiBmcPin">BMC SHA256 certificate pin (optional)</label><input class="clr-input" id="wizEsxiBmcPin" autocomplete="off">
-            <p class="clr-hint">Default account is root. Pin each host key during discovery before the scan starts.</p>
-            <div class="form-grid">
-              <div class="clr-form-group"><label class="clr-control-label" for="wizEsxiUser">Username</label><input class="clr-input" id="wizEsxiUser" type="text" value="root" autocomplete="off"></div>
-              <div class="clr-form-group"><label class="clr-control-label" for="wizEsxiPass">Password</label><input class="clr-input" id="wizEsxiPass" type="password" autocomplete="new-password" aria-describedby="wizEsxiPassFieldError"></div>
-            </div>
-          </div>
           <div id="wizardMtatSourceBlock">
             <label class="clr-control-label" for="wizMtatEngine">MTAT engine</label>
             <select class="clr-select" id="wizMtatEngine"><option value="embedded">Embedded MTAT 3.2</option><option value="upstream">Installed upstream MTAT</option></select>
@@ -153,9 +151,9 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
               <p class="clr-hint">Activate a compatible package in <a href="#plugins">Plugins</a>. Imports and saved review need no live credentials. Their evidence can be combined with independently selected hardware or Inventory scans.</p>
               <label class="clr-control-label" for="wizMtatPolicy">Eligibility policy</label>
               <select class="clr-select" id="wizMtatPolicy"><option value="mtat-3.2">MTAT 3.2 compatibility</option><option value="vsphere-current-2026-11-10">Current vSphere policy (2026-11-10)</option></select>
-              <label class="clr-control-label" for="wizMtatCaFile">Enterprise CA bundle path (optional)</label>
-              <input class="clr-input" id="wizMtatCaFile" type="text" autocomplete="off" aria-describedby="wizMtatCaHelp">
-              <p class="clr-hint" id="wizMtatCaHelp">For live MTAT connections, use a PEM CA bundle on this workstation. Reviewed certificate pins remain enforced.</p>
+              <label class="clr-control-label" for="wizMtatCaFile">Enterprise CA bundle path or PEM (optional)</label>
+              <textarea class="clr-textarea" id="wizMtatCaFile" rows="4" autocomplete="off" aria-describedby="wizMtatCaHelp"></textarea>
+              <p class="clr-hint" id="wizMtatCaHelp">Loopback accepts a PEM file path. On exposed listeners, paste the CA PEM; filesystem paths are rejected. Reviewed certificate pins remain enforced.</p>
             </div>
             <label class="clr-control-label" for="wizMtatSource">MTAT data source</label>
             <select class="clr-select" id="wizMtatSource"><option value="vcenter">vCenter</option><option value="operations-rest">VCF Operations</option></select>
@@ -193,9 +191,16 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
             <p class="clr-hint">Used for this run only unless you later add an appliance SSH vault entry. This is not the vCenter SSO password.</p>
             <div class="form-grid">
               <div class="clr-form-group"><label class="clr-control-label" for="wizAppHost">Appliance host</label><input class="clr-input" id="wizAppHost" type="text" autocomplete="off"></div>
+              <div class="clr-form-group"><label class="clr-control-label" for="wizAppPort">SSH port</label><input class="clr-input" id="wizAppPort" type="number" min="1" max="65535" value="22"></div>
               <div class="clr-form-group"><label class="clr-control-label" for="wizAppUser">SSH username</label><input class="clr-input" id="wizAppUser" type="text" value="root" autocomplete="off"></div>
               <div class="clr-form-group"><label class="clr-control-label" for="wizAppPass">SSH password</label><input class="clr-input" id="wizAppPass" type="password" autocomplete="new-password"></div>
             </div>
+          </div>
+          <div id="wizardVdtDiscoverBlock" hidden>
+            <button type="button" class="btn btn-outline btn-sm" id="wizardVdtPrepare">Discover VDT and verify appliance access</button>
+            <p id="wizardVdtSetupStatus" class="clr-hint" role="status" aria-live="polite">Discover the VDT version, then verify and trust the SSH fingerprint for this run.</p>
+            <p id="wizardVdtFingerprint" class="clr-hint" style="overflow-wrap:anywhere"></p>
+            <div id="wizardVdtTrustRow" class="clr-check-row" hidden><input type="checkbox" id="wizardVdtTrust"><label for="wizardVdtTrust">I verified this SSH fingerprint and trust it for this run.</label></div>
           </div>
           <div id="wizardOpsBlock" hidden>
             <h3>VCF Operations — MTAT source</h3>
@@ -207,14 +212,6 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
               <div class="clr-form-group"><label class="clr-control-label" for="wizOpsPass">Password</label><input class="clr-input" id="wizOpsPass" type="password" autocomplete="new-password"></div>
             </div>
             <label for="wizOpsAuthSource">Authentication source (optional)</label><input class="clr-input" id="wizOpsAuthSource" autocomplete="off">
-            <div class="clr-check-row"><input type="checkbox" id="wizOpsVerifyTls" checked><label for="wizOpsVerifyTls">Verify the Operations TLS certificate</label></div>
-            <div id="wizOpsCertTrustBlock">
-              <button type="button" class="btn btn-outline btn-sm" id="wizOpsReviewCert">Review Operations certificate</button>
-              <p id="wizOpsCertStatus" class="clr-hint" role="status" aria-live="polite">Review and trust this endpoint certificate before continuing when verification is enabled.</p>
-              <div id="wizOpsCertReview" hidden><pre id="wizOpsCertDetails" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>Compare the SHA-256 fingerprint with a trusted source before accepting this first-use certificate.</p><button type="button" class="btn btn-primary" id="wizOpsTrustCert">Trust certificate for this run</button><button type="button" class="btn btn-outline" id="wizOpsCancelCert">Cancel</button></div>
-            </div>
-            <label for="wizOpsCluster">Operations cluster name or resource ID (optional)</label><input class="clr-input" id="wizOpsCluster" autocomplete="off">
-            <p class="clr-hint">Blank includes all accessible Operations clusters. Operations resource IDs differ from vCenter IDs. Operations currently supplies host metrics; VM eligibility is not assessed.</p>
           </div>
           <div id="wizardJumpSetup" hidden>
             <h3>Jump host</h3>
@@ -239,10 +236,39 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
         </div>
 
         <div data-wizard-panel="2" hidden>
-          <h2 tabindex="-1">Discovery</h2>
-          <p id="wizardDiscoverLead">Probe BMCs or list ESXi hosts, then pick the vCenter cluster shared by Inventory and MTAT.</p>
+          <h2 id="wizardHostHeading" tabindex="-1">BMC discovery</h2>
+          <div id="wizardTargetsSlot"></div>
+          <div id="wizardBmcTestSlot">
+            <details id="wizardBmcTlsDetails"><summary>BMC TLS certificate status</summary><div id="wizardBmcTlsDiagnostic" aria-live="polite"><p>Probe hosts, review and accept their certificate pins, then check TLS status here.</p></div></details>
+          </div>
+          <section id="wizardBmcAuthSection" aria-labelledby="wizardBmcAuthHeading"><h3 id="wizardBmcAuthHeading">Authentication verification</h3><p class="clr-hint">Run after accepting or pinning the selected hosts’ certificates. These checks verify BMC credentials and are separate from TLS certificate review.</p></section>
+          <div id="wizardEsxiDiscover" hidden>
+            <label for="wizEsxiHost">ESXi address</label><input class="clr-input" id="wizEsxiHost" autocomplete="off">
+            <button type="button" class="btn btn-outline btn-sm" id="wizEsxiList">List ESXi hosts from vCenter</button>
+            <p id="wizEsxiListStatus" class="clr-hint" role="status">Hosts appear after the read-only account connects.</p>
+            <ul id="wizEsxiHostList"></ul>
+          </div>
+          <div id="wizardEsxiCreds" hidden>
+            <h3>ESXi SSH — Dell preview</h3>
+            <p>One selected Dell host with an existing USB BMC network. Collection uses the inventory-lite profile.</p>
+            <label for="wizEsxiKey">Reviewed SSH public host key (type and base64 key)</label><textarea class="clr-textarea" id="wizEsxiKey"></textarea>
+            <label for="wizEsxiBmcUser">BMC username</label><input class="clr-input" id="wizEsxiBmcUser" autocomplete="off">
+            <label for="wizEsxiBmcPass">BMC password</label><input class="clr-input" id="wizEsxiBmcPass" type="password" autocomplete="new-password">
+            <div class="clr-check-row"><input type="checkbox" id="wizEsxiVerifyTls"><label for="wizEsxiVerifyTls">Verify the BMC TLS certificate</label></div>
+            <label for="wizEsxiBmcPin">BMC SHA256 certificate pin (optional)</label><input class="clr-input" id="wizEsxiBmcPin" autocomplete="off">
+            <p class="clr-hint">Default account is root. Pin each host key during discovery before the scan starts.</p>
+            <div class="form-grid">
+              <div class="clr-form-group"><label class="clr-control-label" for="wizEsxiUser">Username</label><input class="clr-input" id="wizEsxiUser" type="text" value="root" autocomplete="off"></div>
+              <div class="clr-form-group"><label class="clr-control-label" for="wizEsxiPass">Password</label><input class="clr-input" id="wizEsxiPass" type="password" autocomplete="new-password" aria-describedby="wizEsxiPassFieldError"></div>
+            </div>
+          </div>
+        </div>
+
+        <div data-wizard-panel="6" hidden>
+          <h2 tabindex="-1">vCenter trust</h2>
+          <button type="button" class="btn btn-outline btn-sm" id="wizardVcenterCheck" hidden>Check vCenter connection</button>
+          <p id="wizardVcenterStatus" class="clr-hint" role="status"></p>
           <div id="wizardRoTrustBlock" hidden>
-            <h3>vCenter certificate trust</h3>
             <div class="clr-check-row"><input type="checkbox" id="wizVerifyTls" checked><label for="wizVerifyTls">Verify TLS with the system trust store</label></div>
             <p class="clr-hint">A trusted fingerprint replaces CA verification for this endpoint. Review only inspects; select Trust certificate to accept it. Saved accounts retain accepted fingerprints in the encrypted vault.</p>
             <div id="wizRoCertAction" class="alert alert-warning" role="alert" hidden></div>
@@ -262,38 +288,57 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
               <button type="button" class="btn btn-flat btn-sm" id="wizRoSaveNo">Not now</button>
             </div>
           </div>
-          <div id="wizardTargetsSlot"></div>
-          <div id="wizardBmcTestSlot">
-            <details id="wizardBmcTlsDetails"><summary>BMC certificate check details</summary><div id="wizardBmcTlsDiagnostic" aria-live="polite"><p>Certificate checks appear here when you continue or pin certificates.</p></div></details>
-          </div>
-          <div id="wizardEsxiDiscover" hidden>
-            <button type="button" class="btn btn-outline btn-sm" id="wizEsxiList">List ESXi hosts from vCenter</button>
-            <p id="wizEsxiListStatus" class="clr-hint" role="status">Hosts appear after the read-only account connects.</p>
-            <ul id="wizEsxiHostList"></ul>
-          </div>
+        </div>
+
+        <div data-wizard-panel="7" hidden>
+          <h2 tabindex="-1">Operations trust</h2>
+            <div class="clr-check-row"><input type="checkbox" id="wizOpsVerifyTls" checked><label for="wizOpsVerifyTls">Verify the Operations TLS certificate</label></div>
+            <div id="wizOpsCertTrustBlock">
+              <button type="button" class="btn btn-outline btn-sm" id="wizOpsReviewCert">Review Operations certificate</button>
+              <p id="wizOpsCertStatus" class="clr-hint" role="status" aria-live="polite">Review and trust this endpoint certificate before continuing when verification is enabled.</p>
+              <div id="wizOpsCertReview" hidden><pre id="wizOpsCertDetails" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><p>Compare the SHA-256 fingerprint with a trusted source before accepting this first-use certificate.</p><button type="button" class="btn btn-primary" id="wizOpsTrustCert">Trust certificate for this run</button><button type="button" class="btn btn-outline" id="wizOpsCancelCert">Cancel</button></div>
+            </div>
+        </div>
+
+        <div data-wizard-panel="8" hidden>
+          <h2 tabindex="-1">Inventory scope</h2>
           <div id="wizardClusterBlock" hidden>
-            <label class="clr-control-label" for="wizCluster">Inventory / embedded MTAT cluster</label>
+            <label class="clr-control-label" for="wizCluster">Inventory cluster</label>
             <select class="clr-select" id="wizCluster"><option value="">All clusters</option></select>
-            <button type="button" class="btn btn-outline btn-sm" id="wizDiscoverClusters">Discover clusters</button>
+            <button type="button" class="btn btn-outline btn-sm" id="wizDiscoverClusters">Discover Inventory clusters</button>
             <p id="wizClusterStatus" class="clr-hint" role="status">Discover clusters with the read-only account to fill this list.</p>
           </div>
+        </div>
+
+        <div data-wizard-panel="9" hidden>
+          <h2 tabindex="-1">MTAT cluster selection</h2>
+          <div id="wizardMtatVcenterScope" hidden>
+            <label class="clr-control-label" for="wizMtatCluster">MTAT clusters</label>
+            <select class="clr-select" id="wizMtatCluster" multiple size="6" aria-describedby="wizMtatClusterStatus"></select>
+            <p class="clr-hint">All discovered clusters are selected by default. Use Ctrl or Command to change the selection.</p>
+            <button type="button" class="btn btn-outline btn-sm" id="wizUseInventoryCluster" hidden>Use Inventory cluster</button>
+            <button type="button" class="btn btn-outline btn-sm" id="wizMtatDiscoverClusters">Discover MTAT clusters</button>
+            <p id="wizMtatClusterStatus" class="clr-hint" role="status"></p>
+          </div>
+          <div id="wizardMtatOpsScope" hidden>
+            <label for="wizOpsCluster">Operations cluster name or resource ID (optional)</label><input class="clr-input" id="wizOpsCluster" autocomplete="off">
+            <p class="clr-hint">Blank includes all accessible Operations clusters. Operations resource IDs differ from vCenter IDs. Operations currently supplies host metrics; VM eligibility is not assessed.</p>
+            <p class="clr-hint">Leave blank to assess all accessible Operations clusters.</p>
+          </div>
           <div id="wizardMtatUpstreamScope" hidden>
-            <h3>MTAT clusters</h3>
-            <p class="clr-hint">First activate the installed MTAT package in <a href="#plugins">Plugins</a>. This connection uses the source, credentials and certificate settings from Step 2.</p>
+            <p class="clr-hint">First activate the installed MTAT package in <a href="#plugins">Plugins</a>. This connection uses the source, credentials and certificate settings from the earlier setup steps.</p>
             <button type="button" class="btn btn-outline btn-sm" id="wizMtatUpstreamDiscover">Connect and discover MTAT clusters</button>
-            <p id="wizMtatClusterHelp" class="clr-hint">Connect to the MTAT source selected in Step 2, then check the clusters to assess. Operations and vCenter discovery both use this list.</p>
+            <p id="wizMtatClusterHelp" class="clr-hint">Connect to the MTAT source selected in Credentials, then check the clusters to assess. Operations and vCenter discovery both use this list.</p>
             <button type="button" class="btn btn-outline btn-sm" id="wizMtatClustersAll" disabled>Select all clusters</button>
             <div id="wizMtatClusterChoices" role="group" aria-label="MTAT clusters" aria-describedby="wizMtatClusterHelp"><p>Connect to discover available clusters.</p></div>
             <select id="wizMtatClusters" multiple hidden aria-hidden="true" tabindex="-1"></select>
             <p class="clr-hint" id="wizMtatUpstreamStatus" role="status">This scope is independent of the Inventory cluster and hardware targets.</p>
             <p><a href="#mtat-experimental">Open upstream workspace to import files or choose a saved dataset</a></p>
           </div>
-          <p id="wizardQuickStatus" class="clr-hint" role="status"></p>
         </div>
 
         <div data-wizard-panel="3" hidden>
           <h2 tabindex="-1">Check HCL readiness</h2>
-          <p id="wizardHclSkip" class="alert alert-info" hidden>HCL is not used because the VCF-R hardware scan is off. This step is already complete.</p>
           <div id="wizardHclActive">
             <p>The workflow checks the local compatibility database. Download an update when connected, or import an approved dark-site ZIP.</p>
             <p id="wizardHclStatus" role="status">Checking local HCL…</p>
@@ -304,6 +349,13 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
 
         <div data-wizard-panel="4" hidden>
           <h2 tabindex="-1">Scan options and output</h2>
+          <p id="wizardMtatOfflineLink" hidden><a href="#mtat-experimental">Open upstream MTAT to import files or select a saved dataset</a></p>
+          <div id="wizardVdtReviewSetup" class="card" hidden><div class="card-body">
+            <h3>VDT appliance diagnostics</h3>
+            <p>VDT 2.3.2 runs a reviewed, partial vCenter check set. The run writes temporary files on the appliance and diagnostic logs. Review the appliance, scope, and output destination on the next step.</p>
+            <p id="wizardVdtPreflightStatus" class="clr-hint" role="status" aria-live="polite">Complete appliance discovery, SSH fingerprint trust, and preflight before continuing.</p>
+          </div></div>
+          <p id="wizardVdtManualStatus" class="alert alert-info" role="status" hidden></p>
           <div id="wizardMtatEmbeddedOptions" class="clr-form-group">
             <label class="clr-control-label" for="wizMtatRange">MTAT collection window (when selected)</label>
             <select class="clr-select" id="wizMtatRange" aria-describedby="wizMtatRangeHint wizMtatStatus">
@@ -338,6 +390,11 @@ def wizard_section(collector_ok: bool, vdt_available: bool = True) -> str:
           <h2 tabindex="-1">Review and run</h2>
           <p>Review the selected assessments and scheduling. Each phase shows its own progress below.</p>
           <dl id="wizardReview" class="workflow-review"></dl>
+          <div id="wizardVdtRunReview" class="card" hidden><div class="card-body">
+            <h3>VDT collection review</h3>
+            <dl id="wizardVdtReview" class="workflow-review"></dl>
+            <div class="clr-check-row"><input type="checkbox" id="wizardVdtEffects"><label for="wizardVdtEffects">I reviewed this appliance, partial check scope, temporary upload, diagnostic logs, and local artifact destination.</label></div>
+          </div></div>
           <ol id="wizardTimeline" class="workflow-timeline" aria-label="Collection stages"></ol>
           <p id="wizardRunStatus" role="status" aria-live="polite"></p>
           <details open><summary>Collection activity</summary><ol id="wizardActivityLog" class="wizard-activity-log" aria-label="Collection activity log"></ol></details>

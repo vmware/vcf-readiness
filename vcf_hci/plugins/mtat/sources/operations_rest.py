@@ -13,7 +13,6 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from vcf_hci.plugins.mtat import limits
 from vcf_hci.plugins.mtat.assess import assess
-from vcf_hci.plugins.mtat.lifecycle import experimental_enabled
 from vcf_hci.plugins.mtat.models import Assessment, HostEvidence, Provenance, SampleSeries
 from vcf_hci.plugins.mtat.operations_columns import map_headers
 from vcf_hci.plugins.mtat.sources.base import CollectionRequest, PreflightReport, ProgressSink
@@ -140,8 +139,7 @@ class OperationsRestAdapter:
         raise RuntimeError("Operations retry limit exceeded")
 
     def _open(self, request: CollectionRequest) -> None:
-        enabled = experimental_enabled() if self.enabled is None else self.enabled
-        if not enabled or not request.acknowledged:
+        if self.enabled is False or not request.acknowledged:
             raise PermissionError("Experimental enablement and per-run acknowledgement are required")
         if request.source_kind != self.kind:
             raise ValueError("incorrect source kind")
@@ -151,7 +149,12 @@ class OperationsRestAdapter:
             raise ValueError("Operations endpoint must be an HTTPS host without credentials")
         self._deadline = time.monotonic() + limits.JOB_TIMEOUT_SECONDS
         self._response_bytes = self._samples = 0
-        self._context = ssl.create_default_context(cafile=request.ca_file) if request.verify_tls else ssl._create_unverified_context()
+        if not request.verify_tls:
+            self._context = ssl._create_unverified_context()
+        elif request.ca_file and request.ca_file.lstrip().startswith("-----BEGIN CERTIFICATE-----"):
+            self._context = ssl.create_default_context(cadata=request.ca_file)
+        else:
+            self._context = ssl.create_default_context(cafile=request.ca_file)
         if not self._injected:
             self._transport = _Transport(endpoint.hostname, endpoint.port or 443)
         self._check()

@@ -286,7 +286,8 @@ class RemoteVdtApiMixin(_ApiMixinBase):
             if not _is_safe_desktop_folder(output):
                 raise ValueError('Choose an output folder under your home, report output, or temporary directory.')
             with server.vdt_lock:
-                if any(job['status'] not in _TERMINAL for job in server.vdt_remote_jobs.values()):
+                if any(job['status'] not in _TERMINAL for job in server.vdt_remote_jobs.values()
+                       if job['_session'] == session):
                     self._send_json({'error': 'A VDT collection is already active. Wait for it or cancel it first.'}, 409)
                     return
                 own_jobs = sorted((job for job in server.vdt_remote_jobs.values() if job['_session'] == session), key=lambda item: item['created_at'])
