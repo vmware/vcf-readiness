@@ -33,10 +33,12 @@ _MODEL_FAMILY_ALIASES = [
     (r"KCM6|KCMY|KCM7|KCM9", ["CM6", "CM7", "CM9"]),
     # Kioxia CD6 / CD8 / CD9
     (r"KCD6|KCD8|KCD9", ["CD6", "CD8", "CD9"]),
-    # Micron 6500 ION / 7450 / 7400 / 6600
-    (r"MTFDKCC|MTFDKBN", ["6500"]),
+    # Micron aliases use product-specific ordering codes where family stems
+    # overlap: MTFDKCC also identifies 7500 PRO TLC, and MTFDL includes 9550.
+    (r"MTFDKCC30T7TGR|MTFDKBN30T7TGR", ["6500"]),
+    (r"MTFDKCC7T6TGP", ["7500"]),
     (r"MTFDKCB|MTFDKAK", ["7450", "7400"]),
-    (r"MTFDL", ["6600"]),
+    (r"MTFDL[A-Z0-9]*QHF", ["6600"]),
     # Solidigm / Intel P5430 / P5520 / P5620
     (r"SBFPF", ["P5430"]),
     (r"SSDPF", ["P5520", "P5620"]),
@@ -354,11 +356,16 @@ def detect_qlc_nvme(model: str) -> bool:
 
     Detection has two tiers:
       1. Literal "QLC" anywhere in the model string (some vendors stamp this).
-      2. startswith check against QLC_NVME_PREFIXES — every prefix verified
-         against vendor datasheets across all capacity and form-factor SKUs.
+      2. Product-specific ordering-code checks and startswith matches against
+         QLC_NVME_PREFIXES, verified against vendor evidence.
     """
     m = str(model or "").strip().upper()
     if "QLC" in m:
+        return True
+    # Micron 6600 ION ordering codes carry QHF after capacity/form-factor
+    # characters. Match this documented product token without accepting the
+    # shared MTFDL stem used by 9550 MAX/PRO TLC (THA/THB/THS).
+    if re.match(r"MTFDL[A-Z0-9]*QHF", m):
         return True
     return any(m.startswith(p.upper()) for p in QLC_NVME_PREFIXES)
 

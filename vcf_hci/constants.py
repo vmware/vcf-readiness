@@ -7,7 +7,7 @@ No imports beyond Python stdlib re and Optional.
 import re
 from typing import Optional
 
-TOOL_VERSION = "9.15.1b1"
+TOOL_VERSION = "9.15.1b2"
 
 # Combined HTML tabbed report iframe srcdoc embedding cap
 COMBINED_HTML_MAX_HOSTS = 4096
@@ -1456,18 +1456,19 @@ QLC_NVME_PREFIXES = (
     # Samsung PM9C3 (PCIe Gen5 QLC): MZWL prefix is NOT safe — MZWLJ = PM9A1 TLC.
     # PM9C3 will be caught by the literal "QLC" check or the >4 TB capacity heuristic
     # once a unique confirmed prefix is available.
-    # ── Micron 6500 ION (PCIe Gen4, QLC, 30.72 TB only) ────────────────────
-    "MTFDKCC",   # 6500 ION U.3 (SFF-8639): MTFDKCC30T7TGR
-    "MTFDKBN",   # 6500 ION E1.L: MTFDKBN30T7TGR
-    # ── Micron 6600 ION (PCIe Gen5, G9 QLC NAND, 30–245 TB) ────────────────
-    # MTFDL = Gen5; Gen4 uses MTFDK — MTFDKBA (9400 Pro, TLC) is safely excluded
-    "MTFDL",     # all FF: MTFDLAL (U.2) / MTFDLBQ (E3.S) / MTFDLBN (E1.L) / MTFDLBR (E3.L)
+    # ── Micron 6500 ION (PCIe Gen4, 30.72 TB QLC ordering codes) ───────────
+    # Keep the full product code: the shorter form-factor stems also match TLC.
+    "MTFDKCC30T7TGR",  # U.3: 6500 ION; excludes 7500 PRO MTFDKCC7T6TGP
+    "MTFDKBN30T7TGR",  # E1.L: 6500 ION
+    # ── Micron 6600 ION (PCIe Gen5, G9 QLC NAND) ───────────────────────────
+    # 6600 uses QHF ordering-code tokens; the detector matches these only
+    # after the MTFDL product stem. MTFDL also covers 9550 TLC (THA/THB/THS).
     # ── Kioxia LC9 (PCIe Gen5, BiCS Gen8 QLC, 30–245 TB) ───────────────────
     "RLC9",      # SIE/SED/FIPS across 2.5"/E3.S/E3.L: RLC9CZB / RLC9EZB / RLC9CZV / RLC9EZV
     # ── Solidigm D5-P5430 (PCIe Gen4, 192L 3D QLC, 3.84–30.72 TB, 0.58 DWPD) ─
     "SBFPF",     # all FF: SBFPF2BU (U.2) / SBFPFABU (E3.S) / SBFPFUBU (E1.S)
-    # ── Kioxia CD8P-V (QLC, U.3) & FL6 (QLC, EDSFF) ────────────────────────
-    "KCD8",      # CD8P-V U.3 — broader than KCD8P to catch future CD8 variants
+    # ── Kioxia FL6 (QLC, EDSFF) ────────────────────────────────────────────
+    # CD8/CD8P are TLC and intentionally have no QLC prefix here.
     "KCF8",      # FL6 EDSFF E3.S
     "KFF8",      # FL6 EDSFF E1.S
     # ── SK Hynix PE8010 / PE8011 (QLC NVMe U.2) ────────────────────────────
