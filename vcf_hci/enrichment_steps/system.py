@@ -200,7 +200,22 @@ def enrich_system_identity_and_cpu(host_data: Dict[str, Any]) -> Tuple[Dict[str,
     if isinstance(bmc_fw_info, dict):
         try:
             fw_ver = str(bmc_fw_info.get("bmc_fw_version") or "").strip() or "N/A"
-            mgr_model = str(bmc_fw_info.get("bmc_model") or "").strip().upper()
+            raw_mgr_model = str(bmc_fw_info.get("bmc_model") or "").strip()
+            if raw_mgr_model.isdigit():
+                bmc_fw_info.setdefault("bmc_model_raw", raw_mgr_model)
+                v_low = str(vendor or "").lower()
+                if "lenovo" in v_low:
+                    raw_mgr_model = "XCC"
+                elif "asrock" in v_low:
+                    raw_mgr_model = "AMI MegaRAC (ASRock Rack)"
+                elif "gigabyte" in v_low:
+                    raw_mgr_model = "AMI MegaRAC (Gigabyte)"
+                elif "quanta" in v_low:
+                    raw_mgr_model = "AMI MegaRAC (Quanta)"
+                else:
+                    raw_mgr_model = "AMI MegaRAC"
+                bmc_fw_info["bmc_model"] = raw_mgr_model
+            mgr_model = raw_mgr_model.upper()
 
             if fw_ver != "N/A" and mgr_model:
                 bmc_eval = evaluate_bmc_fw_version(mgr_model, fw_ver, server_model=model)

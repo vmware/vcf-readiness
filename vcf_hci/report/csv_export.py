@@ -9,6 +9,7 @@ Zero external dependencies (stdlib csv only).
 import csv
 import io
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 from vcf_hci.collector.pci_utils import clean_oem_adapter_title
@@ -25,6 +26,25 @@ from vcf_hci.report.schema_registry import (
     strip_html,
 )
 from vcf_hci.storage_capacity import drive_capacity_display
+
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_SAFE_NUMERIC_RE = re.compile(r"^-?\d+(?:\.\d+)?\Z")
+
+
+def sanitize_csv_cell(value: Any) -> Any:
+    """Neutralize CSV formula injection while preserving legitimate numeric values."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    text = str(value)
+    if not text:
+        return text
+    if text[0] in _CSV_FORMULA_PREFIXES and not _SAFE_NUMERIC_RE.match(text):
+        return "'" + text
+    return text
+
+
+def _write_csv_row(writer: Any, row: List[Any]) -> None:
+    writer.writerow([sanitize_csv_cell(cell) for cell in row])
 
 
 def generate_fleet_summary_csv(
@@ -47,7 +67,7 @@ def generate_fleet_summary_csv(
             if isinstance(val, str) and field.group != "Groups":
                 val = strip_html(val)
             row.append(val if val is not None else "")
-        writer.writerow(row)
+        _write_csv_row(writer, row)
 
     csv_content = buf.getvalue()
     if output_path:
@@ -96,7 +116,7 @@ def generate_drives_csv(
                     ep = "N/A"
                 ep_str = f"{ep}%" if (ep != "" and ep != "N/A" and ep is not None) else "N/A"
                 tbw = nonnegative_io_total(d.get("tbw_written"))
-                writer.writerow([
+                _write_csv_row(writer, [
                     ip,
                     host,
                     ctrl_name,
@@ -195,7 +215,7 @@ def generate_nics_csv(
                 sw_chassis = str(lldp_info.get("chassis_id") or "").strip()
                 sw_mgmt = str(lldp_info.get("mgmt_ipv4") or "").strip()
 
-                writer.writerow([
+                _write_csv_row(writer, [
                     ip, host, nic_name, pn, pid, mac, link, speed, fw,
                     pci, cna_status, sw_name, sw_port, sw_chassis, sw_mgmt,
                     str(p.get("transceiver_identifier") or "N/A"),
@@ -236,7 +256,7 @@ def generate_gpus_csv(
         for g in data.get("gpu_accelerators", []):
             raw = (str(g.get("name") or "") + " " + str(g.get("manufacturer") or "")).upper()
             vcf_ai = "High (Enterprise AI/LLM)" if any(k in raw for k in ("H100", "H200", "A100", "L40", "MI300")) else "Supported (vGPU / Compute)"
-            writer.writerow([
+            _write_csv_row(writer, [
                 ip,
                 host,
                 str(g.get("name") or "GPU").strip(),
@@ -274,7 +294,7 @@ def generate_failed_hosts_csv(
     writer.writerow(headers)
 
     for fh in failed_hosts:
-        writer.writerow([
+        _write_csv_row(writer, [
             str(fh.get("ip") or "").strip(),
             str(fh.get("hostname") or "Unknown").strip(),
             str(fh.get("reason_label") or fh.get("reason_code") or "Failed").strip(),
@@ -318,7 +338,7 @@ def generate_component_evidence_csv(results, output_path=None):
             for row in rows:
                 name = row.get("name") or row.get("id") or section
                 for key, value in row.items():
-                    writer.writerow(common + [section, name, key, value if value is not None else "Unknown"])
+                    _write_csv_row(writer, common + [section, name, key, value if value is not None else "Unknown"])
     content = buf.getvalue()
     if output_path:
         with open(output_path, "w", encoding="utf-8", newline="") as handle:
@@ -343,7 +363,7 @@ def generate_telemetry_completeness_csv(results, output_path=None):
     writer.writerow(["Metric", "Period", "Full Fleet", "Assessed", "Available", "Status", "Hosts"])
     for (metric, period), counts in sorted(groups.items()):
         for status, count in sorted(counts["statuses"].items()):
-            writer.writerow([metric, period, len(results), counts["assessed"], counts["available"], status, count])
+            _write_csv_row(writer, [metric, period, len(results), counts["assessed"], counts["available"], status, count])
     content = buf.getvalue()
     if output_path:
         with open(output_path, "w", encoding="utf-8", newline="") as handle:
@@ -368,7 +388,7 @@ def generate_firmware_spread_csv(results, output_path=None):
     for key, versions in sorted(groups.items()):
         known = len([v for v in versions if v != "Unknown"])
         for version, hosts in sorted(versions.items()):
-            writer.writerow(list(key) + [known, version, len(hosts)])
+            _write_csv_row(writer, list(key) + [known, version, len(hosts)])
     content = buf.getvalue()
     if output_path:
         with open(output_path, "w", encoding="utf-8", newline="") as handle:

@@ -23,6 +23,7 @@ import logging
 import os
 import ssl
 import time
+import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Tuple
@@ -77,6 +78,31 @@ class LocalVaultProvider(BaseCredentialProvider):
     def invalidate(self, target: Optional[str] = None) -> None:
         # Local vault is encrypted on-disk and in-memory entries don't expire mid-scan
         pass
+
+
+def _validate_https_endpoint(
+    raw_url: str,
+    provider_name: str,
+    *,
+    default_https: bool = False,
+) -> str:
+    """Validate that a remote secret-provider endpoint uses https:// with a host."""
+    raw = str(raw_url or "").strip()
+    if not raw:
+        raise ValueError(f"{provider_name} endpoint URL is required")
+    if default_https and "://" not in raw:
+        if raw.endswith(":"):
+            raise ValueError(
+                f"{provider_name} endpoint must use https:// (got {raw_url!r})"
+            )
+        raw = f"https://{raw}"
+    parsed = urllib.parse.urlsplit(raw)
+    if parsed.scheme.lower() != "https" or not parsed.netloc or not parsed.hostname:
+        raise ValueError(
+            f"{provider_name} endpoint must use https:// (got {raw_url!r})"
+        )
+    addr = raw.rstrip("/")
+    return f"https://{addr.split('://', 1)[1]}"
 
 
 def _resolve_ca_bundle(ca_bundle: Optional[str], env_var: str) -> Optional[str]:
@@ -149,7 +175,9 @@ class HashiCorpVaultProvider(BaseCredentialProvider):
         verify_ssl: bool = True,
         ca_bundle: Optional[str] = None,
     ):
-        self.vault_addr = vault_addr.rstrip("/")
+        self.vault_addr = _validate_https_endpoint(
+            vault_addr, "HashiCorp Vault", default_https=False
+        )
         self.token = token or os.environ.get("VAULT_TOKEN", "")
         self.role_id = role_id or os.environ.get("VAULT_ROLE_ID", "")
         self.secret_id = secret_id or os.environ.get("VAULT_SECRET_ID", "")
@@ -302,9 +330,9 @@ class SddcManagerSecretProvider(BaseCredentialProvider):
         verify_ssl: bool = True,
         ca_bundle: Optional[str] = None,
     ):
-        self.sddc_host = sddc_manager_host.rstrip("/")
-        if "://" not in self.sddc_host:
-            self.sddc_host = f"https://{self.sddc_host}"
+        self.sddc_host = _validate_https_endpoint(
+            sddc_manager_host, "SDDC Manager", default_https=True
+        )
         self.api_token = api_token or os.environ.get("VCF_SDDC_TOKEN", "")
         self.username = username or os.environ.get("VCF_SDDC_USER", "")
         self.password = password or os.environ.get("VCF_SDDC_PASSWORD", "")
@@ -384,10 +412,14 @@ class SddcManagerSecretProvider(BaseCredentialProvider):
                 for item in elements:
                     if not isinstance(item, dict):
                         continue
-                    # Match host IP or FQDN in credentials list
-                    host_val = str(item.get("resourceName") or item.get("target") or "").lower()
+                    # Match exact host IP or FQDN in credentials list
+                    host_val = str(item.get("resourceName") or item.get("target") or "").strip().lower()
                     cred_type = str(item.get("credentialType") or item.get("accountType") or "").upper()
-                    if (t_clean in host_val or host_val in t_clean) and ("BMC" in cred_type or "IPMI" in cred_type or "HOST" in cred_type):
+                    host_parts = host_val.split(" (")
+                    host_matches = host_val == t_clean
+                    if len(host_parts) == 2 and host_parts[1].endswith(")"):
+                        host_matches = host_matches or t_clean in (host_parts[0], host_parts[1][:-1])
+                    if host_matches and ("BMC" in cred_type or "IPMI" in cred_type or "HOST" in cred_type):
                         u = str(item.get("username") or "")
                         p = str(item.get("password") or "")
                         if u and p:

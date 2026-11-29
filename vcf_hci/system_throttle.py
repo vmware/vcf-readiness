@@ -8,6 +8,7 @@ when system saturation or memory pressure is detected.
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 import sys
@@ -41,6 +42,37 @@ def get_system_cpu_load() -> Tuple[float, int]:
     return 0.0, cpu_cores
 
 
+class _MEMORYSTATUSEX(ctypes.Structure):
+    """Win32 MEMORYSTATUSEX struct for GlobalMemoryStatusEx."""
+
+    _fields_ = [
+        ("dwLength", ctypes.c_ulong),
+        ("dwMemoryLoad", ctypes.c_ulong),
+        ("ullTotalPhys", ctypes.c_ulonglong),
+        ("ullAvailPhys", ctypes.c_ulonglong),
+        ("ullTotalPageFile", ctypes.c_ulonglong),
+        ("ullAvailPageFile", ctypes.c_ulonglong),
+        ("ullTotalVirtual", ctypes.c_ulonglong),
+        ("ullAvailVirtual", ctypes.c_ulonglong),
+        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+    ]
+
+
+def _get_windows_ram_metrics() -> Tuple[float, float]:
+    """Query total and available physical RAM on Windows via GlobalMemoryStatusEx."""
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return 0.0, 0.0
+    try:
+        status = _MEMORYSTATUSEX()
+        status.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+        if windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) and status.ullTotalPhys > 0:
+            return float(status.ullTotalPhys), float(status.ullAvailPhys)
+    except (AttributeError, OSError, ValueError) as exc:
+        logger.debug(f"Failed querying GlobalMemoryStatusEx: {exc}")
+    return 0.0, 0.0
+
+
 def get_system_ram_metrics() -> Dict[str, float]:
     """Return available and total RAM metrics in bytes and percentage.
 
@@ -68,6 +100,10 @@ def get_system_ram_metrics() -> Dict[str, float]:
             avail_b = mem_info.get("MemAvailable", mem_info.get("MemFree", 0.0) + mem_info.get("Buffers", 0.0) + mem_info.get("Cached", 0.0))
         except Exception as exc:
             logger.debug(f"Failed parsing /proc/meminfo: {exc}")
+
+    # Windows GlobalMemoryStatusEx inspection
+    if total_b <= 0.0 and sys.platform == "win32":
+        total_b, avail_b = _get_windows_ram_metrics()
 
     # Fallback for macOS / BSD
     if total_b <= 0.0 and hasattr(os, "sysconf"):

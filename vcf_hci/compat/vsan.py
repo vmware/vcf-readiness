@@ -43,7 +43,7 @@ def evaluate_vsan(
             sub_note += " (25Gbps upgrade recommended for ≥20TB capacity)"
         if software_raid_nvme_count > 0:
             sub_note += " (SW RAID: bypass in BIOS)"
-        return "\U0001f7e2 vSAN ESA Ready", sub_note
+        return "\U0001f7e2 vSAN ESA Ready (Small Profile)", sub_note
     elif nvme_direct_count >= 2:
         sub_note = f"{nvme_direct_count} NVMe drives but max NIC is {nic_max_gbps} GbE"
         if software_raid_nvme_count > 0:

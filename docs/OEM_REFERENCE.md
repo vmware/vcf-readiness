@@ -288,7 +288,12 @@ Uppercase **model-number prefix** (not a full model string). The lookup in
 
 Separate tuple of model-number prefixes for QLC NAND drives (< 1 DWPD endurance).
 Prefix must be **specific enough** to avoid matching TLC variants — see inline
-comments for each entry.
+comments for each entry. For Micron products whose form-factor stems overlap,
+use the documented product ordering code (for example, `MTFDKCC30T7TGR` for
+6500 ION) rather than a shared stem such as `MTFDKCC` or `MTFDL`. The Micron
+6600 ION uses its documented `QHF` ordering-code token; do not match all
+`MTFDL` models. Kioxia CD8 and CD8P are TLC and must not be classified as QLC
+from their `KCD8` stem.
 
 ### NVMe SMART Telemetry & OEM Extensions
 
@@ -370,7 +375,7 @@ These are derived from the code comments and known BMC behaviour:
 
 ## 9.1 Redfish $expand & OEM Bulk Telemetry Profiles
 
-For full architectural details, see [ADR-002: Multi-OEM Redfish $expand Architecture and Bulk Telemetry Retrieval Strategies](decisions/ADR-002-oem-redfish-expand-and-fastpath-telemetry.md). The Help page summary is the [Redfish Monitoring Guide](REDFISH_MONITORING_GUIDE.md).
+For full Redfish monitoring and bulk telemetry guidance, see the [Redfish Monitoring Guide](REDFISH_MONITORING_GUIDE.md).
 
 | OEM Platform | $expand Support | Max Levels | Syntax | Target Collections, Pacing & Concurrency Strategy |
 |---|:---:|:---:|:---:|---|

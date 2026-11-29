@@ -9,6 +9,7 @@ a key from memory.
 Inject ``ssh_run`` in tests. The default runner is subprocess.
 """
 
+import io
 import json
 import os
 import re
@@ -708,8 +709,14 @@ def probe_jump_host_key(
     }
 
 
-def _member_is_safe(dest_dir: str, name: str) -> None:
-    if not name:
+MAX_TAR_ENTRIES = 10_000
+MAX_TAR_MEMBER_BYTES = 100 * 1024 * 1024
+MAX_TAR_TOTAL_BYTES = 256 * 1024 * 1024
+_TAR_CHUNK_BYTES = 65_536
+
+
+def _member_is_safe(dest_dir: str, name: str) -> str:
+    if not name or "\x00" in name:
         raise RemoteExecError("archive member escapes the output directory")
     # Normalize Windows/POSIX path separators and reject absolute / drive paths
     clean_name = name.replace("\\", "/")
@@ -723,47 +730,84 @@ def _member_is_safe(dest_dir: str, name: str) -> None:
     if not parts or any(part == ".." for part in parts):
         raise RemoteExecError("archive member escapes the output directory")
     dest_real = os.path.realpath(dest_dir)
-    target = os.path.realpath(os.path.join(dest_dir, *parts))
+    target = os.path.realpath(os.path.join(dest_real, *parts))
     if target != dest_real and not target.startswith(dest_real + os.sep):
         raise RemoteExecError("archive member escapes the output directory")
+    return target
 
 
 def _extract_tar_members_no_links(archive: tarfile.TarFile, dest_dir: str) -> None:
-    """Extract members, skipping symlinks, hardlinks, and special device files safely."""
-    filter_kwargs = {}
-    if hasattr(tarfile, "data_filter"):
-        filter_kwargs["filter"] = "data"
+    """Stream-extract regular files and directories with entry, size, and traversal caps."""
+    entry_count = 0
+    total_bytes = 0
 
-    for member in archive.getmembers():
+    for member in archive:
+        entry_count += 1
+        if entry_count > MAX_TAR_ENTRIES:
+            raise RemoteExecError(
+                f"artifact archive exceeds maximum entry count of {MAX_TAR_ENTRIES}"
+            )
         # Only extract regular files and directories (reject symlinks, hardlinks, FIFOs, devices)
         if member.issym() or member.islnk() or not (member.isreg() or member.isdir()):
             continue
-        _member_is_safe(dest_dir, member.name)
-        archive.extract(member, dest_dir, **filter_kwargs)
+        target_path = _member_is_safe(dest_dir, member.name)
+        if member.isdir():
+            os.makedirs(target_path, exist_ok=True)
+            continue
+
+        if member.size < 0 or member.size > MAX_TAR_MEMBER_BYTES:
+            raise RemoteExecError(
+                f"artifact archive member '{member.name}' exceeds maximum size of {MAX_TAR_MEMBER_BYTES} bytes"
+            )
+        if total_bytes + member.size > MAX_TAR_TOTAL_BYTES:
+            raise RemoteExecError(
+                f"artifact archive exceeds maximum total size of {MAX_TAR_TOTAL_BYTES} bytes"
+            )
+
+        src = archive.extractfile(member)
+        if src is None:
+            continue
+        os.makedirs(os.path.dirname(target_path), exist_ok=True)
+        member_written = 0
+        try:
+            with src, open(target_path, "wb") as out_fh:
+                while True:
+                    chunk = src.read(_TAR_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    member_written += len(chunk)
+                    if member_written > MAX_TAR_MEMBER_BYTES:
+                        raise RemoteExecError(
+                            f"artifact archive member '{member.name}' exceeds maximum size of {MAX_TAR_MEMBER_BYTES} bytes"
+                        )
+                    total_bytes += len(chunk)
+                    if total_bytes > MAX_TAR_TOTAL_BYTES:
+                        raise RemoteExecError(
+                            f"artifact archive exceeds maximum total size of {MAX_TAR_TOTAL_BYTES} bytes"
+                        )
+                    out_fh.write(chunk)
+        except RemoteExecError:
+            try:
+                if os.path.exists(target_path):
+                    os.remove(target_path)
+            except OSError:
+                pass
+            raise
 
 
 def _extract_tar(blob: bytes, dest_dir: str) -> None:
     if not blob:
         raise RemoteExecError("artifact archive is empty")
     os.makedirs(dest_dir, exist_ok=True)
-    tmp = os.path.join(dest_dir, ".vcfr_pull.tar")
-    with open(tmp, "wb") as fh:
-        fh.write(blob)
     try:
+        archive = tarfile.open(fileobj=io.BytesIO(blob), mode="r:")
+    except tarfile.TarError as exc:
+        raise RemoteExecError("artifact archive is unreadable") from exc
+    with archive:
         try:
-            archive = tarfile.open(tmp, "r:")
+            _extract_tar_members_no_links(archive, dest_dir)
         except tarfile.TarError as exc:
             raise RemoteExecError("artifact archive is unreadable") from exc
-        with archive:
-            try:
-                _extract_tar_members_no_links(archive, dest_dir)
-            except tarfile.TarError as exc:
-                raise RemoteExecError("artifact archive is unreadable") from exc
-    finally:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
     inner = os.path.join(dest_dir, "out")
     if os.path.isdir(inner):
         for name in os.listdir(inner):
@@ -934,6 +978,9 @@ def _rsync_pull(
     cmd = [
         "rsync",
         "-avz",
+        "--no-links",
+        "--no-devices",
+        "--no-specials",
         "--partial",
         "-e", ssh_cmd,
         remote_src,

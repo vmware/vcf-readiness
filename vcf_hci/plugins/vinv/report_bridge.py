@@ -175,6 +175,16 @@ def scrub_vsphere_context(
         dict(f, name=_tok(salt, "OBJ", str(f.get("name", ""))), message=_scrub_message(salt, str(f.get("message", ""))))
         for f in ctx.get("vhealth_findings") or ()
     ]
+    if "fc_hbas" in ctx:
+        out["fc_hbas"] = [
+            dict(h, wwn=_tok(salt, "WWN", str(h.get("wwn", ""))))
+            for h in ctx.get("fc_hbas") or ()
+        ]
+    if "datastores" in ctx:
+        out["datastores"] = [
+            dict(ds, name=_tok(salt, "DS", str(ds.get("name", ""))))
+            for ds in ctx.get("datastores") or ()
+        ]
     out["discrepancies"] = [_discrepancy(str(d)) for d in ctx.get("discrepancies") or ()]
     return out
 

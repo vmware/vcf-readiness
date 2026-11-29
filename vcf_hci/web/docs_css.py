@@ -2,43 +2,50 @@
 VCF Readiness Tool — Documentation portal CSS styles.
 """
 
+from vcf_hci.ui_clarity import CLARITY_UI_CSS
+
 DOCS_CSS = """\
     :root {
-      --vcf-bg:        #f4f6f8;
-      --vcf-card:      #ffffff;
-      --vcf-nav:       #1b2a32;
-      --vcf-nav-text:  #e2eaf0;
-      --vcf-text:      #313131;
-      --vcf-muted:     #737373;
-      --vcf-border:    #cccccc;
-      --vcf-primary:   #0072a3;
-      --vcf-primary-h: #005674;
-      --vcf-radius:    3px;
-      --vcf-shadow:    0 1px 3px rgba(0,0,0,.15);
-      --vcf-code-bg:   #243544;
-      --vcf-code-text: #e2eaf0;
+      --vcf-bg:        var(--cds-alias-object-app-background, #f4f6f8);
+      --vcf-card:      var(--cds-alias-object-container-background, #ffffff);
+      --vcf-nav:       var(--cds-global-color-construction-900, #1b2a32);
+      --vcf-nav-text:  var(--cds-global-color-construction-100, #e2eaf0);
+      --vcf-text:      var(--cds-global-typography-color-400, #313131);
+      --vcf-muted:     var(--cds-global-typography-color-300, #526777);
+      --vcf-border:    var(--cds-alias-object-border-color, #cccccc);
+      --vcf-primary:   var(--cds-alias-status-info, #0072a3);
+      --vcf-primary-h: var(--cds-alias-status-info-shade, #005674);
+      --vcf-radius:    var(--cds-alias-object-border-radius-100, 3px);
+      --vcf-shadow:    var(--cds-alias-object-shadow-100, 0 1px 3px rgba(0,0,0,.15));
+      --vcf-space-sm:  var(--cds-global-space-5, .5rem);
+      --vcf-space-md:  var(--cds-global-space-7, 1rem);
+      --vcf-space-lg:  var(--cds-global-space-9, 1.5rem);
+      --vcf-bg-secondary: var(--cds-alias-object-container-background-shade, #edf1f4);
+      --vcf-code-bg:   var(--cds-global-color-construction-900, #243544);
+      --vcf-code-text: var(--cds-global-color-construction-100, #e2eaf0);
     }
 
-    [data-theme="dark"] {
-      --vcf-bg:        #0f171c;
-      --vcf-card:      #1b2a32;
-      --vcf-nav:       #0a1218;
-      --vcf-nav-text:  #c5d5de;
-      --vcf-text:      #eaeff2;
-      --vcf-muted:     #8a9aa5;
-      --vcf-border:    #3a4e5a;
-      --vcf-primary:   #49afd9;
-      --vcf-primary-h: #6dcfee;
-      --vcf-shadow:    0 1px 3px rgba(0,0,0,.5);
-      --vcf-code-bg:   #0a1218;
-      --vcf-code-text: #6dcfee;
+    [data-theme="dark"], [cds-theme="dark"] {
+      --vcf-bg:        var(--cds-alias-object-app-background, #17242d);
+      --vcf-card:      var(--cds-alias-object-container-background, #21333f);
+      --vcf-nav:       var(--cds-global-color-construction-1000, #0a1218);
+      --vcf-nav-text:  var(--cds-global-typography-color-300, #c5d5de);
+      --vcf-text:      var(--cds-global-typography-color-400, #e5edf2);
+      --vcf-muted:     var(--cds-global-typography-color-300, #b5c6d1);
+      --vcf-border:    var(--cds-alias-object-border-color, #647b8a);
+      --vcf-primary:   var(--cds-alias-status-info, #49afd9);
+      --vcf-primary-h: var(--cds-global-typography-link-color-hover, #6dcfee);
+      --vcf-shadow:    var(--cds-alias-object-shadow-100, 0 1px 3px rgba(0,0,0,.5));
+      --vcf-bg-secondary: var(--cds-alias-object-container-background-shade, #293f4c);
+      --vcf-code-bg:   var(--cds-global-color-construction-1000, #0a1218);
+      --vcf-code-text: var(--cds-global-typography-link-color-hover, #6dcfee);
     }
 
     *, *::before, *::after { box-sizing: border-box; }
 
     body {
       margin: 0;
-      font-family: "CDS City", "Metropolis", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+      font-family: var(--cds-global-typography-font-family, "CDS City", "Metropolis", "Avenir Next", "Helvetica Neue", Arial, sans-serif);
       font-size: 14px;
       line-height: 1.6;
       background: var(--vcf-bg);
@@ -74,6 +81,10 @@ DOCS_CSS = """\
       transition: background .12s;
     }
     .nav-btn:hover { background: rgba(255,255,255,.08); }
+    @media (max-width: 700px) {
+      .nav-header { height: auto; min-height: 48px; flex-wrap: wrap; padding: .5rem .75rem; gap: .5rem; }
+      .nav-header .nav-brand { flex-basis: 100%; }
+    }
 
     /* ── Documentation Layout ────────────────────────────────────────── */
     .docs-layout {
@@ -318,9 +329,11 @@ DOCS_CSS = """\
       color: #ffffff;
     }
 
-    .docs-highlight.active {
-      background-color: #ff6b00 !important;
-      color: #ffffff !important;
+    mark.docs-highlight.active,
+    [data-theme="dark"] mark.docs-highlight.active,
+    .docs-content .docs-highlight.active {
+      background-color: #c25000;
+      color: #ffffff;
       outline: 2px solid #ffa31a;
       box-shadow: 0 0 6px rgba(255, 107, 0, .6);
       font-weight: 700;
@@ -495,3 +508,5 @@ DOCS_CSS = """\
       height: auto;
     }
 """
+
+DOCS_CSS += CLARITY_UI_CSS

@@ -92,9 +92,12 @@ def generate_host_html_report(
     normalize_storage_capacities(data.get("storage_subsystem"))
     _page_salt = os.urandom(16).hex()
 
+    from vcf_hci.report.explorer_link import _sanitize_explorer_ip
+
     sys_info = data.get("system", {})
     # Attribute context: a scan target or an imported summary can carry markup.
     _ip = _h(str(sys_info.get("ip") or "").strip())
+    _explorer_ip = _h(_sanitize_explorer_ip(sys_info.get("ip")))
     cpu_info = sys_info.get("cpu_summary", {})
     bios_info = data.get("bios_checks", {})
     bios_eval = sys_info.get("bios_eval", {})
@@ -356,7 +359,7 @@ def generate_host_html_report(
         )
 
     _exp_nav_btn = (
-        f'<a href="redfish_explorer_{_ip}.html" target="_blank" '
+        f'<a href="redfish_explorer_{_explorer_ip}.html" target="_blank" '
         f'style="margin-left:auto;text-decoration:none;padding:5px 12px;font-size:0.8rem;font-weight:600;color:var(--accent,#38bdf8);'
         f'background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.3);border-radius:6px;display:inline-flex;align-items:center;gap:4px;" '
         f'title="Inspect raw Redfish API payloads for this server">🧭 Redfish Explorer ↗</a>'
@@ -419,14 +422,14 @@ def generate_host_html_report(
             <h2 style="margin:0">Recent System Event Log (SEL / IML)</h2>
             <div style="display:flex;gap:8px;align-items:center;">
                 {_sel_guide_btn}
-                {f'<a href="redfish_explorer_{_ip}.html?fixture=sel" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect SEL/IML in Redfish Explorer">🧭 Inspect SEL in Redfish ↗</a>' if _ip and data.get("_explorer_written") else ''}
+                {f'<a href="redfish_explorer_{_explorer_ip}.html?fixture=sel" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect SEL/IML in Redfish Explorer">🧭 Inspect SEL in Redfish ↗</a>' if _ip and data.get("_explorer_written") else ''}
             </div>
         </div>
         <table><thead><tr><th>Severity</th><th>Message ID</th><th>Alarm Details</th><th>Timestamp</th></tr></thead><tbody>{sel_rows}</tbody></table>
     </div>
 
     <div id="tab-cpu" class="tab-pane">
-        {f'<div style="display:flex;justify-content:flex-end;margin-bottom:0.75rem;"><a href="redfish_explorer_{_ip}.html?fixture=cpu" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Processors in Redfish Explorer">🧭 Inspect CPU in Redfish ↗</a></div>' if _ip and data.get("_explorer_written") else ''}
+        {f'<div style="display:flex;justify-content:flex-end;margin-bottom:0.75rem;"><a href="redfish_explorer_{_explorer_ip}.html?fixture=cpu" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Processors in Redfish Explorer">🧭 Inspect CPU in Redfish ↗</a></div>' if _ip and data.get("_explorer_written") else ''}
         {_cpu_deep_section_html}
     </div>
 
@@ -435,7 +438,7 @@ def generate_host_html_report(
             <h2 style="margin:0">BIOS &amp; Performance Settings</h2>
             <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
                 {_tuning_guide_btn}
-                {f'<a href="redfish_explorer_{_ip}.html?fixture=bios" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect BIOS & Boot in Redfish Explorer">🧭 Inspect BIOS in Redfish ↗</a>' if _ip and data.get("_explorer_written") else ''}
+                {f'<a href="redfish_explorer_{_explorer_ip}.html?fixture=bios" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect BIOS & Boot in Redfish Explorer">🧭 Inspect BIOS in Redfish ↗</a>' if _ip and data.get("_explorer_written") else ''}
             </div>
         </div>
         {_boot_order_section}
@@ -445,7 +448,7 @@ def generate_host_html_report(
     <div id="tab-memory" class="tab-pane">
         {render_memory_sizing_resources()}
         {host_memory_tiering_status(data, json_hcl)}
-        {f'<div style="display:flex;justify-content:flex-end;margin-bottom:0.75rem;"><a href="redfish_explorer_{_ip}.html?fixture=memory" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Memory in Redfish Explorer">🧭 Inspect Memory in Redfish ↗</a></div>' if _ip and data.get("_explorer_written") else ''}
+        {f'<div style="display:flex;justify-content:flex-end;margin-bottom:0.75rem;"><a href="redfish_explorer_{_explorer_ip}.html?fixture=memory" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Memory in Redfish Explorer">🧭 Inspect Memory in Redfish ↗</a></div>' if _ip and data.get("_explorer_written") else ''}
         {_mem_section_html}
         {tel_section}
     </div>
@@ -453,7 +456,7 @@ def generate_host_html_report(
     <div id="tab-storage" class="tab-pane">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;flex-wrap:wrap;gap:0.5rem">
             <h2 style="margin:0">Storage Subsystem</h2>
-            {f'<a href="redfish_explorer_{_ip}.html?fixture=storage" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Storage in Redfish Explorer">🧭 Inspect Storage in Redfish ↗</a>' if _ip and data.get("_explorer_written") else ''}
+            {f'<a href="redfish_explorer_{_explorer_ip}.html?fixture=storage" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Storage in Redfish Explorer">🧭 Inspect Storage in Redfish ↗</a>' if _ip and data.get("_explorer_written") else ''}
         </div>
         <details class="accordion" open>
             <summary>
@@ -475,7 +478,7 @@ def generate_host_html_report(
 
     <div id="tab-network" class="tab-pane">
         {evidence_controls_html() if _tor_switch_map_html else ""}
-        {f'<div style="display:flex;justify-content:flex-end;margin-bottom:0.75rem;"><a href="redfish_explorer_{_ip}.html?fixture=network" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Network Adapters in Redfish Explorer">🧭 Inspect NICs in Redfish ↗</a></div>' if _ip and data.get("_explorer_written") else ''}
+        {f'<div style="display:flex;justify-content:flex-end;margin-bottom:0.75rem;"><a href="redfish_explorer_{_explorer_ip}.html?fixture=network" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Network Adapters in Redfish Explorer">🧭 Inspect NICs in Redfish ↗</a></div>' if _ip and data.get("_explorer_written") else ''}
         {_tor_switch_map_html}
         {network_section_html}
         {_vsphere_network_html}
@@ -483,7 +486,7 @@ def generate_host_html_report(
 
     <div id="tab-health" class="tab-pane">
         {evidence_controls_html()}
-        {f'<div style="display:flex;justify-content:flex-end;margin-bottom:0.75rem;"><a href="redfish_explorer_{_ip}.html?fixture=power" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Power & Thermals in Redfish Explorer">🧭 Inspect Power &amp; Thermal in Redfish ↗</a></div>' if _ip and data.get("_explorer_written") else ''}
+        {f'<div style="display:flex;justify-content:flex-end;margin-bottom:0.75rem;"><a href="redfish_explorer_{_explorer_ip}.html?fixture=power" target="_blank" class="btn-link" style="font-size:.8rem;color:var(--accent,#38bdf8);border:1px solid rgba(56,189,248,0.3);padding:2px 8px;border-radius:4px" title="Inspect Power & Thermals in Redfish Explorer">🧭 Inspect Power &amp; Thermal in Redfish ↗</a></div>' if _ip and data.get("_explorer_written") else ''}
         {_jobq_health_section}
         {thermal_section_html}
         {_psu_health_section}

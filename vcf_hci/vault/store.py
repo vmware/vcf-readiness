@@ -176,6 +176,23 @@ def _is_ip(s: str) -> bool:
 # ---------------------------------------------------------------------------
 # File hardening helpers (no dependency on vcf_hci.web)
 # ---------------------------------------------------------------------------
+def _windows_current_principal() -> str:
+    """Return ``*<SID>`` for the current Windows user when resolvable, else ``USERNAME``."""
+    try:
+        res = subprocess.run(
+            ["whoami", "/user", "/fo", "csv", "/nh"],
+            capture_output=True, text=True, timeout=5,
+            creationflags=0x08000000,
+        )
+        if res.returncode == 0:
+            parts = [p.strip().strip('"') for p in res.stdout.strip().split(",")]
+            if len(parts) >= 2 and parts[1].startswith("S-1-"):
+                return "*" + parts[1]
+    except Exception:
+        pass
+    return os.environ.get("USERNAME", "")
+
+
 def _harden_file(path: str) -> bool:
     """Owner-only permissions. False when Windows icacls did not apply."""
     try:
@@ -185,12 +202,19 @@ def _harden_file(path: str) -> bool:
     if sys.platform != "win32":
         return True
     icacls = shutil.which("icacls")
-    user = os.environ.get("USERNAME", "")
-    if not icacls or not user:
+    principal = _windows_current_principal()
+    if not icacls or not principal:
         return False
+    remove_sids = [
+        sid for sid in ("*S-1-5-32-544", "*S-1-5-18", "*S-1-5-11", "*S-1-1-0")
+        if sid.lower() != principal.lower()
+    ]
+    cmd = ["icacls", path, "/inheritance:r", "/grant:r", f"{principal}:(R,W)"]
+    if remove_sids:
+        cmd.extend(["/remove:g", *remove_sids])
     try:
         result = subprocess.run(
-            ["icacls", path, "/inheritance:r", "/grant:r", "%s:(R,W)" % user],
+            cmd,
             capture_output=True, timeout=5,
             creationflags=0x08000000,
         )

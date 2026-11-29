@@ -9,11 +9,13 @@ import hashlib
 import http.client
 import ipaddress
 import json
+import os
 import re
 import signal
 import ssl
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -75,55 +77,71 @@ def emit(frame):
     sys.stdout.flush()
 
 
+def _arm_watchdog(timeout_seconds=360, on_timeout=None):
+    """Arm a process-level timeout using SIGALRM on POSIX or a daemon Timer on Windows."""
+    if sys.platform != 'win32' and hasattr(signal, 'alarm'):
+        signal.alarm(timeout_seconds)
+        return None
+    callback = on_timeout if on_timeout is not None else (lambda: os._exit(2))
+    timer = threading.Timer(timeout_seconds, callback)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
 def main():
-    signal.alarm(360)
-    discovered = preflight()
-    emit({'ready': discovered})
-    config = json.loads(sys.stdin.buffer.readline(65537))
-    context = ssl.create_default_context(cadata=config.get('ca_data') or None)
-    if not config.get('verify_ssl', False):
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-    auth = 'Basic ' + base64.b64encode((config['bmc_user'] + ':' + config['bmc_password']).encode()).decode()
-    pin = str(config.get('certificate_pin') or '').replace(':', '').lower()
-    if pin and not re.fullmatch('[a-f0-9]{64}', pin):
-        raise ValueError('Invalid BMC SHA256 pin')
-    total = 0
-    started = time.monotonic()
-    for _ in range(1500):
-        line = sys.stdin.buffer.readline(1048577)
-        if not line:
-            break
-        if len(line) > 1048576 or time.monotonic() - started > 300:
-            raise ValueError('Broker budget exceeded')
-        item = json.loads(line)
-        method, path = item['method'], item['path']
-        parsed = urlsplit(path)
-        if parsed.scheme or parsed.netloc or parsed.fragment or not path.startswith('/redfish/v1') or '\\' in path or any(ord(c) < 32 for c in path):
-            raise ValueError('Unapproved resource path')
-        if '/actions' in parsed.path.lower() or '..' in parsed.path.split('/'):
-            raise ValueError('Action or traversal refused')
-        if method not in ('GET', 'HEAD', 'OPTIONS'):
-            emit({'status': 405, 'headers': {}, 'body': ''})
-            continue
-        conn = http.client.HTTPSConnection(discovered['address'], timeout=min(20, max(1, int(item.get('timeout', 15)))), context=context)
-        try:
-            conn.connect()
-            certificate = conn.sock.getpeercert(binary_form=True)
-            if pin and (certificate is None or hashlib.sha256(certificate).hexdigest() != pin):
-                raise ValueError('BMC certificate pin mismatch')
-            headers = {'Accept': 'application/json'}
-            headers['Authorization'] = auth
-            conn.request(method, path, headers=headers)
-            response = conn.getresponse()
-            raw = response.read(8388609)
-            total += len(raw)
-            if len(raw) > 8388608 or total > 67108864:
-                raise ValueError('Response budget exceeded')
-            selected = {k: v for k, v in response.getheaders() if k.lower() in ('content-type', 'location', 'x-auth-token')}
-            emit({'status': response.status, 'headers': selected, 'body': base64.b64encode(raw).decode()})
-        finally:
-            conn.close()
+    watchdog = _arm_watchdog(360)
+    try:
+        discovered = preflight()
+        emit({'ready': discovered})
+        config = json.loads(sys.stdin.buffer.readline(65537))
+        context = ssl.create_default_context(cadata=config.get('ca_data') or None)
+        if not config.get('verify_ssl', False):
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+        auth = 'Basic ' + base64.b64encode((config['bmc_user'] + ':' + config['bmc_password']).encode()).decode()
+        pin = str(config.get('certificate_pin') or '').replace(':', '').lower()
+        if pin and not re.fullmatch('[a-f0-9]{64}', pin):
+            raise ValueError('Invalid BMC SHA256 pin')
+        total = 0
+        started = time.monotonic()
+        for _ in range(1500):
+            line = sys.stdin.buffer.readline(1048577)
+            if not line:
+                break
+            if len(line) > 1048576 or time.monotonic() - started > 300:
+                raise ValueError('Broker budget exceeded')
+            item = json.loads(line)
+            method, path = item['method'], item['path']
+            parsed = urlsplit(path)
+            if parsed.scheme or parsed.netloc or parsed.fragment or not path.startswith('/redfish/v1') or '\\' in path or any(ord(c) < 32 for c in path):
+                raise ValueError('Unapproved resource path')
+            if '/actions' in parsed.path.lower() or '..' in parsed.path.split('/'):
+                raise ValueError('Action or traversal refused')
+            if method not in ('GET', 'HEAD', 'OPTIONS'):
+                emit({'status': 405, 'headers': {}, 'body': ''})
+                continue
+            conn = http.client.HTTPSConnection(discovered['address'], timeout=min(20, max(1, int(item.get('timeout', 15)))), context=context)
+            try:
+                conn.connect()
+                certificate = conn.sock.getpeercert(binary_form=True)
+                if pin and (certificate is None or hashlib.sha256(certificate).hexdigest() != pin):
+                    raise ValueError('BMC certificate pin mismatch')
+                headers = {'Accept': 'application/json'}
+                headers['Authorization'] = auth
+                conn.request(method, path, headers=headers)
+                response = conn.getresponse()
+                raw = response.read(8388609)
+                total += len(raw)
+                if len(raw) > 8388608 or total > 67108864:
+                    raise ValueError('Response budget exceeded')
+                selected = {k: v for k, v in response.getheaders() if k.lower() in ('content-type', 'location', 'x-auth-token')}
+                emit({'status': response.status, 'headers': selected, 'body': base64.b64encode(raw).decode()})
+            finally:
+                conn.close()
+    finally:
+        if watchdog is not None:
+            watchdog.cancel()
 
 
 if __name__ == '__main__':

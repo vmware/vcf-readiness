@@ -197,19 +197,19 @@ def obfuscation_salt() -> str:
 
 
 class VinvLibrary:
-    """Bounded in-memory snapshot library. Entries are owned by one session; at most one is attached."""
+    """Bounded in-memory snapshot library. Entries are owned by one session; multiple may be attached."""
 
     def __init__(self, per_session: int = MAX_LIBRARY_PER_SESSION, total: int = MAX_LIBRARY_TOTAL) -> None:
         self._lock = threading.Lock()
         self._items: OrderedDict[str, Dict[str, Any]] = OrderedDict()
-        self._attached: Optional[str] = None
+        self._attached: List[str] = []
         self._per_session = per_session
         self._total = total
 
     def _summary(self, entry_id: str, entry: Dict[str, Any]) -> Dict[str, Any]:
         out = snapshot_summary(entry["snapshot"])
         out.update({"id": entry_id, "label": entry["label"], "source": entry["source"],
-                    "added_utc": entry["added_utc"], "attached": entry_id == self._attached})
+                    "added_utc": entry["added_utc"], "attached": entry_id in self._attached})
         return out
 
     def add(self, session: str, snapshot: VinvSnapshot, source: str, label: str) -> Dict[str, Any]:
@@ -217,7 +217,8 @@ class VinvLibrary:
         with self._lock:
             owned = [k for k, v in self._items.items() if v["session"] == session]
             while len(owned) >= self._per_session or len(self._items) >= self._total:
-                victims = [k for k in (owned if len(owned) >= self._per_session else list(self._items)) if k != self._attached]
+                attached_set = set(self._attached)
+                victims = [k for k in (owned if len(owned) >= self._per_session else list(self._items)) if k not in attached_set]
                 if not victims:
                     raise ValueError("Remove a library entry before adding another.")
                 self._items.pop(victims[0])
@@ -242,8 +243,8 @@ class VinvLibrary:
             if not entry or entry["session"] != session:
                 return False
             self._items.pop(entry_id)
-            if self._attached == entry_id:
-                self._attached = None
+            if entry_id in self._attached:
+                self._attached.remove(entry_id)
             return True
 
     def attach(self, session: str, entry_id: str) -> bool:
@@ -251,17 +252,48 @@ class VinvLibrary:
             entry = self._items.get(entry_id)
             if not entry or entry["session"] != session:
                 return False
-            self._attached = entry_id
+            if entry_id not in self._attached:
+                self._attached.append(entry_id)
             return True
 
-    def detach(self) -> None:
+    def detach(self, entry_id: Optional[str] = None, session: Optional[str] = None) -> bool:
         with self._lock:
-            self._attached = None
+            if entry_id is not None:
+                entry = self._items.get(entry_id)
+                if session is not None and (not entry or entry["session"] != session):
+                    return False
+                if entry_id in self._attached:
+                    self._attached.remove(entry_id)
+                return True
+            if session is not None:
+                self._attached = [
+                    eid for eid in self._attached
+                    if eid in self._items and self._items[eid]["session"] != session
+                ]
+            else:
+                self._attached.clear()
+            return True
+
+    def attached_snapshots(self, session: Optional[str] = None) -> List[VinvSnapshot]:
+        with self._lock:
+            snaps: List[VinvSnapshot] = []
+            for eid in self._attached:
+                entry = self._items.get(eid)
+                if not entry:
+                    continue
+                if session is not None and entry["session"] != session:
+                    continue
+                snaps.append(entry["snapshot"])
+            return snaps
 
     def attached(self) -> Optional[VinvSnapshot]:
-        with self._lock:
-            entry = self._items.get(self._attached or "")
-            return entry["snapshot"] if entry else None
+        snaps = self.attached_snapshots()
+        if not snaps:
+            return None
+        if len(snaps) == 1:
+            return snaps[0]
+        from vcf_hci.plugins.vinv.reconcile import merge_vinv_snapshots
+        return merge_vinv_snapshots(snaps)
 
 
 def server_state(server: Any) -> Tuple[threading.Lock, VinvLibrary]:
@@ -277,8 +309,18 @@ def server_state(server: Any) -> Tuple[threading.Lock, VinvLibrary]:
     return lock, library
 
 
+def attached_snapshots(server: Any) -> List[VinvSnapshot]:
+    """All snapshots attached to the active Redfish assessment, or empty list when disabled."""
+    if getattr(server, "experimental_vinv", False) is not True:
+        return []
+    library = getattr(server, "vinv_library", None)
+    if not isinstance(library, VinvLibrary):
+        return []
+    return library.attached_snapshots()
+
+
 def attached_snapshot(server: Any) -> Optional[VinvSnapshot]:
-    """Snapshot attached to the active Redfish assessment, or None when disabled or unattached."""
+    """Snapshot attached to the active Redfish assessment (merged if multiple), or None."""
     if getattr(server, "experimental_vinv", False) is not True:
         return None
     library = getattr(server, "vinv_library", None)
@@ -614,21 +656,46 @@ class VinvApiMixin(_ApiMixinBase):
         if len(content) > MAX_UPLOAD_BYTES:
             self._send_json({"error": "The upload exceeds the size limit."}, 413, extra_headers=_NO_STORE)
             return
-        from vcf_hci.plugins.vinv.xlsx_io import parse_vinv_xlsx, snapshot_from_json
+        from vcf_hci.plugins.vinv.xlsx_io import (
+            parse_vinv_csv,
+            parse_vinv_csv_zip,
+            parse_vinv_xlsx,
+            snapshot_from_json,
+        )
         filename = str(data.get("filename") or "upload")[:120]
+        kind_label = "json"
         try:
             if content[:2] == b"PK":
-                snapshot = parse_vinv_xlsx(content)
-                source = "vinv-xlsx"
+                with zipfile.ZipFile(BytesIO(content), "r") as probe_zf:
+                    names = probe_zf.namelist()
+                if "xl/workbook.xml" in names:
+                    kind_label = "xlsx"
+                    snapshot = parse_vinv_xlsx(content)
+                    source = "vinv-xlsx"
+                elif any(n.lower().endswith(".csv") for n in names):
+                    kind_label = "csv-zip"
+                    snapshot = parse_vinv_csv_zip(content)
+                    source = "vinv-csv-zip"
+                else:
+                    kind_label = "xlsx"
+                    raise ValueError("missing xl/workbook.xml")
             else:
                 if len(content) > MAX_RESULT_BYTES:
                     raise ValueError("snapshot exceeds the size limit")
-                snapshot = snapshot_from_json(content.decode("utf-8"))
-                source = "vinv-json"
+                decoded = content.decode("utf-8-sig")
+                stripped = decoded.lstrip()
+                if filename.lower().endswith(".csv") or (stripped and not stripped.startswith("{")):
+                    kind_label = "csv"
+                    snapshot = parse_vinv_csv(decoded, filename=filename)
+                    source = "vinv-csv"
+                else:
+                    kind_label = "json"
+                    snapshot = snapshot_from_json(decoded)
+                    source = "vinv-json"
         except (ValueError, KeyError, TypeError, UnicodeDecodeError, zipfile.BadZipFile) as exc:
             from vcf_hci.plugins.vinv.sources.diagnostics import exception_summary
             logger.debug("vinv import rejected: bytes=%d kind=%s chain=%s", len(content),
-                         "xlsx" if content[:2] == b"PK" else "json", exception_summary(exc))
+                         kind_label, exception_summary(exc))
             self._send_json({"error": "The file is not a readable vSphere inventory workbook: %s" % (str(exc)[:200] or "invalid"),
                              "error_code": "import_invalid", "stage": "import"}, 400, extra_headers=_NO_STORE)
             return
@@ -669,12 +736,14 @@ class VinvApiMixin(_ApiMixinBase):
             return
         _, library = server_state(self.server)
         if path == _PREFIX + "/detach":
-            library.detach()
+            library.detach(session=session)
             self._send_json({"entries": library.list(session)}, extra_headers=_NO_STORE)
             return
         entry_id, suffix = _token_after(path, _LIB_PREFIX)
         if suffix == "/attach":
             ok = library.attach(session, entry_id)
+        elif suffix == "/detach":
+            ok = library.detach(entry_id=entry_id, session=session)
         elif suffix == "/delete":
             ok = library.remove(session, entry_id)
         else:

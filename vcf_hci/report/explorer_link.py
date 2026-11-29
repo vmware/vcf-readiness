@@ -3,8 +3,16 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+_SAFE_EXPLORER_IP_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _sanitize_explorer_ip(raw_ip: Any) -> str:
+    cleaned = _SAFE_EXPLORER_IP_RE.sub("_", str(raw_ip or "").strip()).strip("._")
+    return cleaned[:96] or "host"
 
 
 def explorer_allowed(data: Optional[Dict[str, Any]]) -> bool:
@@ -27,8 +35,11 @@ def try_write_explorer(data: Dict[str, Any], output_filepath: str) -> bool:
         return False
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    ip = str((data.get("system") or {}).get("ip") or "").strip() or "host"
-    dest = os.path.join(os.path.dirname(os.path.abspath(output_filepath)), f"redfish_explorer_{ip}.html")
-    module.generate_redfish_explorer_html(data, dest)
+    ip = _sanitize_explorer_ip((data.get("system") or {}).get("ip"))
+    out_dir = Path(os.path.abspath(output_filepath)).parent
+    dest_path = (out_dir / f"redfish_explorer_{ip}.html").resolve()
+    if dest_path.parent != out_dir.resolve():
+        return False
+    module.generate_redfish_explorer_html(data, str(dest_path))
     data["_explorer_written"] = True
     return True

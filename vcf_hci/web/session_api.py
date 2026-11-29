@@ -753,6 +753,9 @@ class SessionApiMixin(_ApiMixinBase):
             self._send_json({"error": "name required"}, 400)
             return
         pwd = body.get("password", "")
+        if pwd and self._is_remote_server():
+            self._send_json({"error": "Saving passwords to the host keychain is disabled for remote sessions."}, 403)
+            return
         load_prof_fn = _get_dispatch("_load_profiles", _load_profiles)
         save_prof_fn = _get_dispatch("_save_profiles", _save_profiles)
         secret_store_cls = _get_dispatch("_SecretStore", _SecretStore)
@@ -781,14 +784,7 @@ class SessionApiMixin(_ApiMixinBase):
         if sfs and sfs not in ("same-origin", "none"):
             return False
         if origin:
-            try:
-                p = urllib.parse.urlparse(origin)
-                srv_port = getattr(self.server, "server_address", ("127.0.0.1", 0))[1]
-                o_port = p.port or (443 if p.scheme == "https" else 80)
-                if o_port != srv_port:
-                    return False
-            except Exception:
-                return False
+            return self._is_allowed_origin(origin)
         return True
 
     def _require_ui_referer(self) -> bool:

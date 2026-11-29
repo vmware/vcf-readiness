@@ -10,53 +10,57 @@ from vcf_hci.web.workflow_ui import WORKFLOW_CSS
 APP_CSS = """
     /* ── Clarity-token-aligned custom component CSS ───────────────── */
 
-    /* Palette — light */
+    /* Palette — light (Clarity @cds/core 5.7.0 token-backed with safe fallbacks) */
     :root {
-      --vcf-bg:        #f4f6f8;
-      --vcf-card:      #ffffff;
-      --vcf-nav:       #1b2a32;
-      --vcf-nav-text:  #e2eaf0;
-      --vcf-text:      #313131;
-      --vcf-muted:     #737373;
-      --vcf-text-muted:#737373;
-      --vcf-border:    #cccccc;
-      --vcf-primary:   #0072a3;
-      --vcf-primary-h: #005674;
-      --vcf-success:   #62a420;
-      --vcf-warning:   #c47d00;
-      --vcf-danger:    #c92100;
-      --vcf-info:      #0072a3;
-      --vcf-radius:    3px;
-      --vcf-shadow:    0 1px 3px rgba(0,0,0,.15);
-      --vcf-input-bg:  #ffffff;
-      --vcf-select-bg: #ffffff;
-      --vcf-bg-subtle:   #f8f9fa;
-      --vcf-bg-secondary:#f4f6f8;
+      --vcf-bg:        var(--cds-alias-object-app-background, #f4f6f8);
+      --vcf-card:      var(--cds-alias-object-container-background, #ffffff);
+      --vcf-nav:       var(--cds-global-color-construction-900, #1b2a32);
+      --vcf-nav-text:  var(--cds-global-color-construction-100, #e2eaf0);
+      --vcf-text:      var(--cds-global-typography-color-400, #313131);
+      --vcf-muted:     var(--cds-global-typography-color-300, #526777);
+      --vcf-text-muted:var(--vcf-muted);
+      --vcf-border:    var(--cds-alias-object-border-color, #cccccc);
+      --vcf-primary:   var(--cds-alias-status-info, #0072a3);
+      --vcf-primary-h: var(--cds-alias-status-info-shade, #005674);
+      --vcf-success:   var(--cds-alias-status-success, #146c43);
+      --vcf-warning:   var(--cds-alias-status-warning-dark, #805000);
+      --vcf-danger:    var(--cds-alias-status-danger, #b4232d);
+      --vcf-info:      var(--cds-alias-status-info, #0072a3);
+      --vcf-radius:    var(--cds-alias-object-border-radius-100, 3px);
+      --vcf-shadow:    var(--cds-alias-object-shadow-100, 0 1px 3px rgba(0,0,0,.15));
+      --vcf-space-xs:  var(--cds-global-space-3, .25rem);
+      --vcf-space-sm:  var(--cds-global-space-5, .5rem);
+      --vcf-space-md:  var(--cds-global-space-7, 1rem);
+      --vcf-space-lg:  var(--cds-global-space-9, 1.5rem);
+      --vcf-input-bg:  var(--cds-alias-object-interaction-background, #ffffff);
+      --vcf-select-bg: var(--cds-alias-object-interaction-background, #ffffff);
+      --vcf-bg-subtle:   var(--cds-alias-object-container-background-tint, #f8f9fa);
+      --vcf-bg-secondary:var(--cds-alias-object-container-background-shade, #f4f6f8);
       --vcf-pulse-shadow: rgba(0, 114, 163, 0.7);
       --vcf-pulse-shadow-fade: rgba(0, 114, 163, 0.25);
     }
 
-    /* Palette — dark */
-    [data-theme="dark"] {
-      --vcf-bg:        #0f171c;
-      --vcf-card:      #1b2a32;
-      --vcf-nav:       #0a1218;
-      --vcf-nav-text:  #c5d5de;
-      --vcf-text:      #eaeff2;
-      --vcf-muted:     #8a9aa5;
-      --vcf-text-muted:#8a9aa5;
-      --vcf-border:    #3a4e5a;
-      --vcf-primary:   #49afd9;
-      --vcf-primary-h: #6dcfee;
-      --vcf-success:   #6ea005;
-      --vcf-warning:   #c47d00;
-      --vcf-danger:    #f54f47;
-      --vcf-info:      #49afd9;
-      --vcf-shadow:    0 1px 3px rgba(0,0,0,.5);
-      --vcf-input-bg:  #243544;
-      --vcf-select-bg: #243544;
-      --vcf-bg-subtle:   #141f26;
-      --vcf-bg-secondary:#16222c;
+    /* Palette — dark (Clarity @cds/core 5.7.0 token-backed with safe fallbacks) */
+    [data-theme="dark"], [cds-theme="dark"] {
+      --vcf-bg:        var(--cds-alias-object-app-background, #17242d);
+      --vcf-card:      var(--cds-alias-object-container-background, #21333f);
+      --vcf-nav:       var(--cds-global-color-construction-1000, #0a1218);
+      --vcf-nav-text:  var(--cds-global-typography-color-300, #c5d5de);
+      --vcf-text:      var(--cds-global-typography-color-400, #e5edf2);
+      --vcf-muted:     var(--cds-global-typography-color-300, #b5c6d1);
+      --vcf-text-muted:var(--vcf-muted);
+      --vcf-border:    var(--cds-alias-object-border-color, #647b8a);
+      --vcf-primary:   var(--cds-alias-status-info, #49afd9);
+      --vcf-primary-h: var(--cds-global-typography-link-color-hover, #6dcfee);
+      --vcf-success:   var(--cds-alias-status-success, #8be0b1);
+      --vcf-warning:   var(--cds-alias-status-warning, #ffd17a);
+      --vcf-danger:    var(--cds-alias-status-danger, #ffabb0);
+      --vcf-info:      var(--cds-alias-status-info, #49afd9);
+      --vcf-shadow:    var(--cds-alias-object-shadow-100, 0 1px 3px rgba(0,0,0,.5));
+      --vcf-input-bg:  var(--cds-alias-object-interaction-background, #293f4c);
+      --vcf-select-bg: var(--cds-alias-object-interaction-background, #293f4c);
+      --vcf-bg-subtle:   var(--cds-alias-object-container-background-tint, #1b2c36);
+      --vcf-bg-secondary:var(--cds-alias-object-container-background-shade, #293f4c);
       --vcf-pulse-shadow: rgba(73, 175, 217, 0.75);
       --vcf-pulse-shadow-fade: rgba(73, 175, 217, 0.25);
     }
@@ -65,7 +69,7 @@ APP_CSS = """
 
     body {
       margin: 0;
-      font-family: "CDS City", "Metropolis", "Avenir Next", "Helvetica Neue", Arial, sans-serif;
+      font-family: var(--cds-global-typography-font-family, "CDS City", "Metropolis", "Avenir Next", "Helvetica Neue", Arial, sans-serif);
       font-size: 14px;
       line-height: 1.5;
       background: var(--vcf-bg);
@@ -294,6 +298,83 @@ APP_CSS = """
       color: #fff;
     }
     .btn-success-solid:hover:not(:disabled) { filter: brightness(.9); }
+    .btn-warning-solid {
+      background: var(--vcf-warning, #805000);
+      border-color: var(--vcf-warning, #805000);
+      color: var(--cds-global-color-white, #ffffff);
+      font-weight: 600;
+    }
+    .btn-warning-solid:hover:not(:disabled) { filter: brightness(.92); }
+    [data-theme="dark"] .btn-warning-solid,
+    [cds-theme="dark"] .btn-warning-solid {
+      background: var(--vcf-warning, #ffd17a);
+      border-color: var(--vcf-warning, #ffd17a);
+      color: var(--cds-global-color-construction-1000, #17242d);
+    }
+    .oem-mode-badge {
+      background: var(--vcf-primary-h, #005674);
+      color: var(--cds-global-color-white, #ffffff);
+      font-size: 0.75rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: var(--vcf-radius);
+      font-weight: 600;
+    }
+    [data-theme="dark"] .oem-mode-badge,
+    [cds-theme="dark"] .oem-mode-badge {
+      background: var(--cds-alias-status-info-tint, #0c3550);
+      color: var(--cds-global-color-white, #ffffff);
+      border: 1px solid var(--vcf-primary);
+    }
+    .crawl-warning-box {
+      margin-left: var(--vcf-space-lg, 1.5rem);
+      margin-top: 0.35rem;
+      margin-bottom: 0.6rem;
+      padding: 0.65rem 0.85rem;
+      background: var(--vcf-bg-subtle);
+      border: 1px solid var(--vcf-border);
+      border-left: 4px solid var(--vcf-danger);
+      border-radius: var(--vcf-radius);
+      font-size: 0.8rem;
+      line-height: 1.45;
+      color: var(--vcf-text);
+    }
+    .crawl-warning-title {
+      font-weight: 600;
+      color: var(--vcf-danger);
+      margin-bottom: 0.3rem;
+    }
+    .tls-verify-options {
+      margin-left: var(--vcf-space-lg, 1.5rem);
+      margin-top: 0.35rem;
+      padding: var(--vcf-space-sm, 0.5rem);
+      background: var(--vcf-bg-subtle);
+      border: 1px solid var(--vcf-border);
+      border-radius: var(--vcf-radius);
+    }
+    .results-page-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      color: var(--vcf-muted);
+    }
+    .results-page-select {
+      padding: 2px 6px;
+      border-radius: var(--vcf-radius);
+      border: 1px solid var(--vcf-border);
+      background: var(--vcf-card);
+      color: var(--vcf-text);
+      font-size: 0.85rem;
+    }
+    .failed-hosts-card {
+      border-left: 3px solid var(--vcf-danger);
+    }
+    .active-scan-details-wrap {
+      margin: 0.75rem 0;
+      padding: 0.75rem;
+      border: 1px solid var(--vcf-border);
+      border-radius: var(--vcf-radius);
+      background: var(--vcf-bg-subtle);
+    }
     .btn-sm { padding: .25rem .65rem; font-size: .78rem; }
     .btn-run {
       padding: .7rem 2rem;
@@ -741,10 +822,11 @@ APP_CSS = """
         box-shadow: 0 0 0 0 transparent;
       }
     }
+    .card.pulse-highlight,
     .pulse-highlight {
-      animation: pulse-highlight 2s ease-out 2 !important;
-      border-color: var(--vcf-primary, #0072a3) !important;
-      outline: none !important;
+      animation: pulse-highlight 2s ease-out 2;
+      border-color: var(--vcf-primary, #0072a3);
+      outline: none;
     }
 
     /* ── Utility ─────────────────────────────────────────────────────── */

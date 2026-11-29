@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
-from vcf_hci.plugins.vinv.constants import RECONCILIATION_HEADERS, RECONCILIATION_TAB_NAME
-from vcf_hci.plugins.vinv.models import HostMatchRecord, ReconciliationReport, VinvSnapshot
+from vcf_hci.plugins.vinv.constants import (
+    CORE_TAB_NAMES,
+    OPTIONAL_FILEINFO_TAB,
+    RECONCILIATION_HEADERS,
+    RECONCILIATION_TAB_NAME,
+    TAB_HEADERS,
+)
+from vcf_hci.plugins.vinv.models import HostMatchRecord, ReconciliationReport, VinvSnapshot, VinvTab
 
 _INVALID_SERIALS = frozenset({
     "", "UNKNOWN", "NONE", "N/A", "NOT AVAILABLE", "DEFAULT STRING",
@@ -51,6 +57,177 @@ def _norm_host_token(val: Any) -> str:
     if not s or s in ("unknown", "none", "n/a", "localhost", "—", "-"):
         return ""
     return s
+
+
+_BIOS_FAMILY_VER_RE = re.compile(
+    r"^([A-Za-z]{2,6})\d*[A-Za-z]*[-_\s]+v?(\d+(?:\.\d+)+)",
+    re.IGNORECASE,
+)
+_BIOS_SHORT_FAM_VER_RE = re.compile(
+    r"^([A-Za-z]\d{1,4})[-_\s]+v?(\d+(?:\.\d+)+)",
+    re.IGNORECASE,
+)
+_BIOS_PURE_VER_RE = re.compile(
+    r"^(?:bios|version|ver|v)?[-_\s]*(\d+(?:\.\d+)+)",
+    re.IGNORECASE,
+)
+
+
+def normalize_bios_version(raw: Any) -> Tuple[str, str]:
+    """Extract (family_prefix, numeric_version) from vendor/ESXi BIOS version strings.
+
+    Handles Lenovo XClarity '[IVE-2.93]' vs ESXi 'IVE182E-2.93', HPE 'U46 v2.14 (01/15/2025)',
+    Dell '2.21.2', etc.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return "", ""
+    # Strip outer brackets/dashes like '-[IVE182E-2.93]-' or '[IVE-2.93]'
+    cleaned = text.strip("- \t[]()").strip()
+    # Strip trailing parenthetical dates like '(01/15/2025)'
+    cleaned = re.sub(r"\s*\([^)]*\)\s*$", "", cleaned).strip()
+    m = _BIOS_FAMILY_VER_RE.match(cleaned)
+    if m:
+        return m.group(1).upper(), m.group(2)
+    m = _BIOS_SHORT_FAM_VER_RE.match(cleaned)
+    if m:
+        return m.group(1).upper(), m.group(2)
+    m = _BIOS_PURE_VER_RE.match(cleaned)
+    if m:
+        return "", m.group(1)
+    return "", cleaned.lower()
+
+
+def bios_versions_match(bmc_bios: Any, vh_bios: Any) -> bool:
+    """Return True when BMC and vCenter BIOS versions represent the same release."""
+    s1 = str(bmc_bios or "").strip()
+    s2 = str(vh_bios or "").strip()
+    if not s1 or not s2:
+        return True
+    if s1.strip("[]() ").lower() == s2.strip("[]() ").lower():
+        return True
+    fam1, ver1 = normalize_bios_version(s1)
+    fam2, ver2 = normalize_bios_version(s2)
+    if ver1 and ver2:
+        if ver1 != ver2:
+            return False
+        return not (fam1 and fam2 and fam1 != fam2)
+    return False
+
+
+def _norm_wwn(val: Any) -> str:
+    raw = str(val or "").strip().lower()
+    if raw.startswith("0x"):
+        raw = raw[2:]
+    clean = re.sub(r"[^0-9a-f]", "", raw)
+    if len(clean) != 16 or clean == "0" * 16 or clean == "f" * 16:
+        return ""
+    return clean
+
+
+def _extract_bmc_fc_hbas(host_data: Mapping[str, Any]) -> Dict[str, Dict[str, str]]:
+    """Extract normalized WWPN -> metadata from Redfish fc_hbas."""
+    out: Dict[str, Dict[str, str]] = {}
+    for hba in host_data.get("fc_hbas") or ():
+        if not isinstance(hba, dict):
+            continue
+        adapter_name = str(hba.get("name") or hba.get("model") or hba.get("id") or "FC HBA")
+        direct_wwpn = _norm_wwn(hba.get("wwpn") or hba.get("port_wwn") or hba.get("wwn"))
+        if direct_wwpn:
+            out[direct_wwpn] = {
+                "adapter": adapter_name,
+                "wwpn": str(hba.get("wwpn") or hba.get("port_wwn") or hba.get("wwn") or ""),
+                "link_status": str(hba.get("link_status") or hba.get("status") or ""),
+                "speed_gbps": str(hba.get("speed_gbps") or hba.get("link_speed_gbps") or ""),
+            }
+        for port in hba.get("ports") or ():
+            if not isinstance(port, dict):
+                continue
+            p_wwpn = _norm_wwn(port.get("wwpn") or port.get("port_wwn") or port.get("wwn"))
+            if p_wwpn:
+                out[p_wwpn] = {
+                    "adapter": adapter_name,
+                    "wwpn": str(port.get("wwpn") or port.get("port_wwn") or port.get("wwn") or ""),
+                    "link_status": str(port.get("link_status") or port.get("status") or ""),
+                    "speed_gbps": str(port.get("speed_gbps") or port.get("link_speed_gbps") or ""),
+                }
+    return out
+
+
+def merge_vinv_snapshots(snapshots: Sequence[VinvSnapshot]) -> VinvSnapshot:
+    """Merge multiple vCenter VinvSnapshots into a single combined snapshot."""
+    if not snapshots:
+        raise ValueError("at least one VinvSnapshot is required")
+    if len(snapshots) == 1:
+        return snapshots[0]
+
+    vc_servers: List[str] = []
+    vc_versions: List[str] = []
+    vc_builds: List[str] = []
+    vc_uuids: List[str] = []
+    warnings: List[str] = []
+    include_file_info = any(s.include_file_info for s in snapshots)
+    tls_verified = all(s.tls_verified for s in snapshots)
+    acknowledged = all(s.acknowledged for s in snapshots)
+
+    for snap in snapshots:
+        if snap.vcenter_server and snap.vcenter_server not in vc_servers:
+            vc_servers.append(snap.vcenter_server)
+        if snap.vcenter_version and snap.vcenter_version not in vc_versions:
+            vc_versions.append(snap.vcenter_version)
+        if snap.vcenter_build and snap.vcenter_build not in vc_builds:
+            vc_builds.append(snap.vcenter_build)
+        if snap.vcenter_uuid and snap.vcenter_uuid not in vc_uuids:
+            vc_uuids.append(snap.vcenter_uuid)
+        for w in snap.warnings:
+            if w and w not in warnings:
+                warnings.append(w)
+
+    tab_order = list(CORE_TAB_NAMES)
+    if include_file_info:
+        tab_order.append(OPTIONAL_FILEINFO_TAB)
+
+    merged_tabs: List[VinvTab] = []
+    for tab_name in tab_order:
+        merged_headers: List[str] = list(TAB_HEADERS[tab_name])
+        seen_headers = set(merged_headers)
+        for snap in snapshots:
+            tab = snap.get_tab(tab_name)
+            if tab is None:
+                continue
+            for h in tab.headers:
+                if h not in seen_headers:
+                    seen_headers.add(h)
+                    merged_headers.append(h)
+        merged_rows: List[Tuple[str, ...]] = []
+        for snap in snapshots:
+            tab = snap.get_tab(tab_name)
+            if tab is None or not tab.rows:
+                continue
+            idx_map = {h: i for i, h in enumerate(tab.headers)}
+            for row in tab.rows:
+                merged_rows.append(
+                    tuple(
+                        row[idx_map[h]] if (h in idx_map and idx_map[h] < len(row)) else ""
+                        for h in merged_headers
+                    )
+                )
+        merged_tabs.append(VinvTab(name=tab_name, headers=tuple(merged_headers), rows=tuple(merged_rows)))
+
+    return VinvSnapshot(
+        vcenter_server=", ".join(vc_servers) or "merged-vcenter.rainpole.net",
+        vcenter_version=", ".join(vc_versions),
+        vcenter_build=", ".join(vc_builds),
+        vcenter_uuid=", ".join(vc_uuids),
+        vcenter_fullname=", ".join(vc_servers),
+        generated_utc=snapshots[-1].generated_utc,
+        scope_cluster="Multi-vCenter" if len(vc_servers) > 1 else snapshots[0].scope_cluster,
+        include_file_info=include_file_info,
+        tls_verified=tls_verified,
+        acknowledged=acknowledged,
+        tabs=tuple(merged_tabs),
+        warnings=tuple(warnings),
+    )
 
 
 def _short_hostname(val: str) -> str:
@@ -107,16 +284,35 @@ def _extract_bmc_macs(host_data: Mapping[str, Any]) -> Dict[str, Dict[str, str]]
 
 def reconcile_fleet(
     all_results: Sequence[Mapping[str, Any]],
-    snapshot: VinvSnapshot,
+    snapshot: Union[VinvSnapshot, Sequence[VinvSnapshot]],
     manual_overrides: Optional[Mapping[str, str]] = None,
 ) -> ReconciliationReport:
     """Correlate Redfish BMC host dicts against vCenter vHost rows and evaluate discrepancies."""
+    if not isinstance(snapshot, VinvSnapshot):
+        snapshot = merge_vinv_snapshots(snapshot)
     overrides = {str(k).strip().lower(): str(v).strip() for k, v in (manual_overrides or {}).items()}
     vhosts = list(snapshot.tab_dicts("vHost"))
     vclusters = {c.get("Name", ""): c for c in snapshot.tab_dicts("vCluster")}
     vnics_by_host: Dict[str, List[Dict[str, str]]] = {}
     for nic in snapshot.tab_dicts("vNIC"):
         vnics_by_host.setdefault(nic.get("Host", ""), []).append(nic)
+
+    vhbas_all = list(snapshot.tab_dicts("vHBA"))
+    vhbas_by_host: Dict[str, List[Dict[str, str]]] = {}
+    for hba in vhbas_all:
+        vhbas_by_host.setdefault(hba.get("Host", ""), []).append(hba)
+
+    vmultipath_by_host: Dict[str, List[Dict[str, str]]] = {}
+    for mp in snapshot.tab_dicts("vMultiPath"):
+        vmultipath_by_host.setdefault(mp.get("Host", ""), []).append(mp)
+
+    vdatastores_by_host: Dict[str, List[Dict[str, str]]] = {}
+    for ds in snapshot.tab_dicts("vDatastore"):
+        hosts_str = str(ds.get("Hosts") or "")
+        for h_entry in hosts_str.split(","):
+            h_clean = h_entry.strip()
+            if h_clean:
+                vdatastores_by_host.setdefault(h_clean, []).append(ds)
 
     vswitches_by_host: Dict[str, List[Dict[str, str]]] = {}
     for vs in snapshot.tab_dicts("vSwitch"):
@@ -288,7 +484,7 @@ def reconcile_fleet(
         discrepancies: List[str] = []
         if bmc_serial and vh_serial and bmc_serial != vh_serial:
             discrepancies.append(f"SERIAL_MISMATCH({bmc_serial} vs {vh_serial})")
-        if bmc_bios and vh_bios and bmc_bios.lower() != vh_bios.lower():
+        if bmc_bios and vh_bios and not bios_versions_match(bmc_bios, vh_bios):
             discrepancies.append(f"BIOS_MISMATCH({bmc_bios} vs {vh_bios})")
         if bmc_cores and vh_cores and bmc_cores != vh_cores:
             discrepancies.append(f"CPU_CORE_MISMATCH({bmc_cores} vs {vh_cores})")
@@ -303,6 +499,46 @@ def reconcile_fleet(
             if b_spd > 0 and v_spd_gbps > 0 and v_spd_gbps < b_spd:
                 vmnic_dev = vh_macs[mac].get("Network Device", mac)
                 discrepancies.append(f"NIC_DOWNSHIFT({vmnic_dev}:{v_spd_gbps}G<{b_spd}G)")
+
+        # Check vHBA / FC HBA correlation & health
+        bmc_fc_hbas = _extract_bmc_fc_hbas(bmc)
+        vh_hbas = vhbas_by_host.get(vh_name, [])
+        vh_fc_wwns: Set[str] = set()
+        for hba_row in vh_hbas:
+            hba_type = str(hba_row.get("Type") or "").lower()
+            wwn_norm = _norm_wwn(hba_row.get("WWN") or hba_row.get("WWN / IQN / NQN"))
+            if wwn_norm:
+                vh_fc_wwns.add(wwn_norm)
+            if "fibre" in hba_type or hba_type == "fc" or wwn_norm:
+                hba_status = str(hba_row.get("Status") or "").strip().lower()
+                if hba_status in ("offline", "error", "unbound", "dead"):
+                    dev = str(hba_row.get("Device") or wwn_norm or "fc_hba")
+                    discrepancies.append(f"FC_HBA_OFFLINE({dev}:{hba_status})")
+        if bmc_fc_hbas and (vh_hbas or vhbas_all):
+            for wwn_norm, bmc_hba in sorted(bmc_fc_hbas.items()):
+                link_st = bmc_hba.get("link_status", "").strip().lower()
+                if wwn_norm not in vh_fc_wwns and link_st not in ("down", "linkdown", "offline", "absent"):
+                    discrepancies.append(f"FC_HBA_MISSING_IN_VCENTER({bmc_hba.get('wwpn') or wwn_norm})")
+
+        # Check vMultiPath degraded/dead paths
+        for mp_row in vmultipath_by_host.get(vh_name, []):
+            ds_label = str(mp_row.get("Datastore") or mp_row.get("Display name") or mp_row.get("Disk") or "LUN")
+            oper_state = str(mp_row.get("Oper. State") or "").strip().lower()
+            bad_paths: List[str] = []
+            for p_idx in range(1, 9):
+                p_state = str(mp_row.get(f"Path {p_idx} state") or "").strip().lower()
+                if p_state in ("dead", "error", "off", "lost"):
+                    bad_paths.append(f"Path{p_idx}={p_state}")
+            if bad_paths or any(tok in oper_state for tok in ("degraded", "dead", "lost", "off")):
+                detail = ",".join(bad_paths) if bad_paths else oper_state
+                discrepancies.append(f"MULTIPATH_DEGRADED({ds_label}:{detail})")
+
+        # Check vDatastore accessibility
+        for ds_row in vdatastores_by_host.get(vh_name, []):
+            acc = str(ds_row.get("Accessible") or "").strip().lower()
+            if acc == "false":
+                ds_name = str(ds_row.get("Name") or "Datastore")
+                discrepancies.append(f"DATASTORE_INACCESSIBLE({ds_name})")
 
         if discrepancies:
             discrepancy_host_count += 1
@@ -469,16 +705,30 @@ def _backfilled_host_os(esx_full: str) -> Dict[str, Any]:
 
 def enrich_redfish_results_with_vinv(
     all_results: Sequence[Dict[str, Any]],
-    snapshot: VinvSnapshot,
+    snapshot: Union[VinvSnapshot, Sequence[VinvSnapshot]],
     manual_overrides: Optional[Mapping[str, str]] = None,
 ) -> ReconciliationReport:
     """Attach vsphere_context to matched Redfish host dicts and backfill missing OS evidence."""
+    if not isinstance(snapshot, VinvSnapshot):
+        snapshot = merge_vinv_snapshots(snapshot)
     report = reconcile_fleet(all_results, snapshot, manual_overrides=manual_overrides)
     vhosts_by_name = {vh.get("Host", ""): vh for vh in snapshot.tab_dicts("vHost")}
     vclusters_by_name = {c.get("Name", ""): c for c in snapshot.tab_dicts("vCluster")}
     vnics_by_host: Dict[str, List[Dict[str, str]]] = {}
     for nic in snapshot.tab_dicts("vNIC"):
         vnics_by_host.setdefault(nic.get("Host", ""), []).append(nic)
+    vhbas_by_host: Dict[str, List[Dict[str, str]]] = {}
+    for hba in snapshot.tab_dicts("vHBA"):
+        vhbas_by_host.setdefault(hba.get("Host", ""), []).append(hba)
+    vmultipath_by_host: Dict[str, List[Dict[str, str]]] = {}
+    for mp in snapshot.tab_dicts("vMultiPath"):
+        vmultipath_by_host.setdefault(mp.get("Host", ""), []).append(mp)
+    vdatastores_by_host: Dict[str, List[Dict[str, str]]] = {}
+    for ds in snapshot.tab_dicts("vDatastore"):
+        for h_entry in str(ds.get("Hosts") or "").split(","):
+            h_clean = h_entry.strip()
+            if h_clean:
+                vdatastores_by_host.setdefault(h_clean, []).append(ds)
     vswitches_by_host: Dict[str, List[Dict[str, str]]] = {}
     for vs in snapshot.tab_dicts("vSwitch"):
         vswitches_by_host.setdefault(vs.get("Host", ""), []).append(vs)
@@ -565,6 +815,39 @@ def enrich_redfish_results_with_vinv(
             "vhealth_findings": [
                 {"name": f.get("Name", ""), "type": f.get("Message type", ""), "message": f.get("Message", "")}
                 for f in vhealth_by_host.get(rec.esxi_host, [])
+            ],
+            "fc_hbas": [
+                {
+                    "device": h.get("Device", ""),
+                    "type": h.get("Type", ""),
+                    "status": h.get("Status", ""),
+                    "driver": h.get("Driver", ""),
+                    "model": h.get("Model", ""),
+                    "wwn": h.get("WWN") or h.get("WWN / IQN / NQN", ""),
+                }
+                for h in vhbas_by_host.get(rec.esxi_host, [])
+            ],
+            "multipath_summary": {
+                "total_luns": len(vmultipath_by_host.get(rec.esxi_host, [])),
+                "degraded_luns": sum(
+                    1
+                    for mp in vmultipath_by_host.get(rec.esxi_host, [])
+                    if any(
+                        str(mp.get(f"Path {i} state") or "").strip().lower() in ("dead", "error", "off", "lost")
+                        for i in range(1, 9)
+                    )
+                    or any(tok in str(mp.get("Oper. State") or "").lower() for tok in ("degraded", "dead", "lost", "off"))
+                ),
+            },
+            "datastores": [
+                {
+                    "name": ds.get("Name", ""),
+                    "type": ds.get("Type", ""),
+                    "accessible": str(ds.get("Accessible") or "").strip().lower() != "false",
+                    "capacity_mib": ds.get("Capacity MiB", ""),
+                    "free_pct": ds.get("Free %", ""),
+                }
+                for ds in vdatastores_by_host.get(rec.esxi_host, [])
             ],
             "discrepancies": list(rec.discrepancies),
         }

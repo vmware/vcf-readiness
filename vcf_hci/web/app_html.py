@@ -6,6 +6,8 @@ serves on GET /. All CSS (Clarity tokens + custom components) and JavaScript
 (SSE client, form logic, dark mode) are inlined — zero external requests at
 runtime. Release notifications use a separate server-side GitHub request.
 """
+import html as _html
+
 from vcf_hci.branding import FAVICON_DATA_URI, render_nav_brand
 from vcf_hci.ui_clarity import appearance_controls_html, icon_html, replace_ui_icons
 from vcf_hci.web.app_css import APP_CSS
@@ -19,15 +21,16 @@ from vcf_hci.web.vinv_html import VINV_PANEL
 from vcf_hci.web.wizard_html import wizard_section
 
 
-def build_app_html(tool_version: str, collector_ok: bool, server_token: str = "", oem_mode: bool = False, vdt_available: bool = False) -> str:
+def build_app_html(tool_version: str, collector_ok: bool, server_token: str = "", oem_mode: bool = False, vdt_available: bool = False, csrf_token: str = "") -> str:
     keychain_note = _get_keychain_label()
     wizard_markup = wizard_section(collector_ok, vdt_available)
+    csrf_meta = f'\n  <meta name="vcfr-csrf" content="{_html.escape(csrf_token, quote=True)}">' if csrf_token else ""
 
     return replace_ui_icons(f"""<!DOCTYPE html>
 <html lang="en" cds-base-font="16" data-theme="dark" cds-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1">{csrf_meta}
   <title>VCF Readiness  v{tool_version}</title>
   <link rel="icon" type="image/svg+xml" href="{FAVICON_DATA_URI}">
   <link rel="stylesheet" href="/assets/clarity.css">
@@ -41,7 +44,7 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
 <!-- ── Navigation header ────────────────────────────────────────────────── -->
 <header class="nav-header">
   {render_nav_brand("Readiness Assessment")}
-  {"<span class='badge info' style='background:#0284c7;color:#fff;font-size:0.75rem;padding:0.2rem 0.5rem;border-radius:4px;font-weight:600;'>🔬 OEM Import Mode</span>" if oem_mode else ""}
+  {"<span class='badge oem-mode-badge'>🔬 OEM Import Mode</span>" if oem_mode else ""}
   <span class="nav-version">v{tool_version}</span>
   <a id="updateAvailable" class="nav-update hidden" target="_blank" rel="noopener noreferrer" aria-label="Update available on GitHub">Update available</a>
   <a href="/docs" target="_blank" class="nav-btn" style="text-decoration:none" title="Open Documentation &amp; User Guide in a new tab">❓ Help</a>
@@ -444,8 +447,8 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
         <input type="checkbox" id="crawlEndpointsChk">
         <label for="crawlEndpointsChk">Deep Redfish Crawl &amp; OEM Import  <span class="text-muted text-sm">— captures all endpoints for future tooling &amp; offline mockups</span></label>
       </div>
-      <div id="crawlWarningBox" class="hidden" style="margin-left:1.5rem;margin-top:0.35rem;margin-bottom:0.6rem;padding:0.65rem 0.85rem;background:rgba(217, 83, 79, 0.08);border-left:4px solid #d9534f;border-radius:4px;font-size:0.8rem;line-height:1.45;">
-        <div style="font-weight:600;color:#c9302c;margin-bottom:0.3rem;">⏱️ Extended Scan Time Warning</div>
+      <div id="crawlWarningBox" class="crawl-warning-box hidden">
+        <div class="crawl-warning-title">⏱️ Extended Scan Time Warning</div>
         <div>Deep Redfish Crawling walks all available OEM and standard endpoints for future tooling and offline mockup generation.</div>
         <ul style="margin:0.35rem 0 0.45rem 1.2rem;padding:0;">
           <li><strong>Standard 1U/2U hosts:</strong> Adds approximately <strong>+1.5 to +3 minutes</strong> per host (~600 endpoints).</li>
@@ -486,7 +489,7 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
           <input type="checkbox" id="ignoreTlsChk" checked>
           <label for="ignoreTlsChk">Ignore BMC TLS certificate errors <span class="text-muted text-sm">(self-signed BMCs: pin the certificate when you run)</span></label>
         </div>
-        <div id="tlsVerifyOptions" class="hidden" style="margin-left:1.5rem;margin-top:0.35rem;padding:0.5rem;background:rgba(0,0,0,0.05);border-radius:4px;">
+        <div id="tlsVerifyOptions" class="tls-verify-options hidden">
           <div style="display:flex;flex-direction:column;gap:0.35rem;">
             <div class="clr-check-row">
               <input type="radio" name="tlsMode" id="tlsModeSystem" value="system" checked>
@@ -721,9 +724,9 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
             <span id="badgePartialCount" class="badge badge-warning hidden">⚠️ <span id="cntPartial">0</span> Partial</span>
             <span id="badgeTimeoutCount" class="badge badge-warning hidden">⏱️ <span id="cntTimeout">0</span> Timed Out</span>
             <span id="badgeAuthCount" class="badge badge-danger hidden">🔒 <span id="cntAuth">0</span> Auth Failed</span>
-            <span id="badgeUnreachCount" class="badge hidden" style="background:#64748b;color:#ffffff">🔌 <span id="cntUnreach">0</span> Unreachable</span>
+            <span id="badgeUnreachCount" class="badge badge-secondary hidden">🔌 <span id="cntUnreach">0</span> Unreachable</span>
           </div>
-          <button class="btn btn-warning-solid btn-sm" id="retryIssuesBtn" style="background:#ca8a04;border-color:#ca8a04;color:#ffffff;font-weight:600">
+          <button class="btn btn-warning-solid btn-sm" id="retryIssuesBtn">
             🔄 Retry Active Issues (<span id="retryIssuesCount">0</span>)
           </button>
           <button class="btn btn-outline btn-sm hidden" id="retryAllBtn" style="font-size:0.78rem">
@@ -743,7 +746,7 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
         <strong>⚡ Jump Host Connection Lost:</strong>
         <span id="jumpReconnectText">SSH session disconnected (VPN dropped). The remote worker is still running on the jump host.</span>
       </div>
-      <button class="btn btn-warning-solid btn-sm" id="jumpReconnectBtn" style="background:#ca8a04; border-color:#ca8a04; color:#ffffff; font-weight:600; white-space:nowrap;">
+      <button class="btn btn-warning-solid btn-sm" id="jumpReconnectBtn" style="white-space:nowrap;">
         🔄 Reconnect &amp; Pull Results
       </button>
     </div>
@@ -784,9 +787,9 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
         <span>📋 Results</span>
         <div id="resultsControls" style="display:flex; gap:0.75rem; align-items:center; font-size:0.85rem;">
           <input type="text" id="resultsFilterInput" class="clr-input input-sm" placeholder="Filter results…" style="max-width:180px;">
-          <label style="display:inline-flex; align-items:center; gap:0.35rem; color:var(--text-muted,#64748b);">
+          <label class="results-page-label">
             Show:
-            <select id="resultsPageSizeSelect" style="padding:2px 6px; border-radius:4px; border:1px solid var(--vcf-border,#cbd5e1); background:var(--vcf-card,#ffffff); color:inherit; font-size:0.85rem;">
+            <select id="resultsPageSizeSelect" class="results-page-select">
               <option value="25">25</option>
               <option value="50" selected>50</option>
               <option value="100">100</option>
@@ -818,7 +821,7 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
 
   <!-- ── Failed / Incomplete Scans Table ────────────────────────────────────── -->
   <div id="failedHostsSection" class="hidden" style="margin-top:1rem">
-    <div class="card" style="border-left: 3px solid var(--vcf-danger, #dc2626)">
+    <div class="card failed-hosts-card">
       <div class="card-header" style="display:flex; align-items:center; justify-content:space-between">
         <span>⚠️ Failed / Incomplete Scans (<span id="failedCount">0</span>)</span>
         <input type="text" id="failedFilter" class="clr-input input-sm" placeholder="Filter failed hosts…" style="max-width:220px; margin-left:auto">
@@ -1019,14 +1022,14 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
         <p class="text-sm text-muted">
           Launching a new assessment concurrently will compete for BMC sessions and network sockets. You can reattach to the running scan, safely terminate it, or cancel your request.
         </p>
-        <div id="activeScanDetailsWrap" style="margin:0.75rem 0; padding:0.75rem; border:1px solid var(--vcf-border); border-radius:6px; background:var(--vcf-surface-2, rgba(0,0,0,0.02));">
+        <div id="activeScanDetailsWrap" class="active-scan-details-wrap">
           <div id="activeScanDetailsContent" class="text-xs font-mono" style="white-space:pre-wrap; word-break:break-all;"></div>
         </div>
       </div>
       <div class="vcf-modal-footer">
         <button type="button" class="btn btn-outline btn-sm" id="abortActiveScanBtn">Abort</button>
         <div class="flex gap-sm">
-          <button type="button" class="btn btn-danger btn-sm" id="killAndRestartScanBtn" style="background-color:#d9534f; border-color:#d43f3a; color:#fff;">Terminate &amp; Restart</button>
+          <button type="button" class="btn btn-danger btn-sm" id="killAndRestartScanBtn">Terminate &amp; Restart</button>
           <button type="button" class="btn btn-primary btn-sm" id="resumeActiveScanBtn">⚡ Reattach &amp; Stream</button>
         </div>
       </div>

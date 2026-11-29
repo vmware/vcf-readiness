@@ -11,12 +11,18 @@ Clean-room implementation using Python 3.9+ standard library only.
 Strictly non-destructive and read-only.
 """
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("vcf_assess")
 
 VMWARE_PERF_GUIDE_TITLE = "VMware vSphere 9.0 Performance Best Practices"
 VMWARE_PERF_GUIDE_URL = "https://www.vmware.com/docs/vsphere-esxi-vcenter-server-90-performance-best-practices"
+VCF_ARCH_GUIDE_URL = "https://docs.vmware.com/en/VMware-Cloud-Foundation/index.html"
+
+_ENABLED_SUBSTRINGS = ("enabled", "true", "1", "enable", "auto", "platform-default")
+_ENABLED_EXACT = ("enabled", "true", "1", "enable")
+_DISABLED_EXACT = ("disabled", "false", "0", "disable")
+_DISABLED_SUBSTRINGS = ("disabled", "off", "0", "disable")
 
 # Generation-specific Cisco UCS Performance Tuning Whitepapers
 CISCO_TUNING_GUIDES = {
@@ -70,6 +76,155 @@ CISCO_TUNING_GUIDES = {
     },
 }
 
+# Table-driven specs for binary Enabled/Disabled baseline checks
+_BINARY_RULE_SPECS: Dict[str, Dict[str, Any]] = {
+    "ProcVirtualization": {
+        "keys": ("CbsCmnCpuSvmMode", "IntelVT", "ProcVirtualization", "SVM Mode", "SvmMode"),
+        "setting_name": "Hardware Virtualization (Intel VT / AMD-V)",
+        "expected_value": "Enabled",
+        "tokens": _ENABLED_SUBSTRINGS,
+        "match_mode": "substring",
+        "drift_severity": "blocker",
+        "compliant_rationale": (
+            "Hardware-assisted CPU virtualization is Enabled. Required for VMware ESXi 64-bit hypervisor execution."
+        ),
+        "drift_rationale": (
+            "Hardware virtualization is Disabled ({val}). ESXi cannot run 64-bit virtual machines. "
+            "Critical Blocker: Enable Intel VT / AMD-V in BIOS."
+        ),
+        "na_rationale": "Hardware virtualization attribute not exposed in BIOS telemetry.",
+        "citation_suffix": "Processor Configuration",
+    },
+    "VtdSupport": {
+        "keys": ("CbsCmnGnbNbIOMMU", "CbsCmnGnbNbIommu", "AmdIoMmu", "IntelVTD", "VtdSupport", "IOMMU", "Iommu"),
+        "setting_name": "Directed I/O (Intel VT-d / AMD IOMMU)",
+        "expected_value": "Enabled",
+        "tokens": _ENABLED_SUBSTRINGS,
+        "match_mode": "substring",
+        "drift_severity": "blocker",
+        "compliant_rationale": (
+            "Intel VT for Directed I/O (VT-d / AMD IOMMU) is Enabled (or Auto). "
+            "Required for DMA isolation, memory protection, and PCIe passthrough."
+        ),
+        "drift_rationale": (
+            "Directed I/O is Disabled ({val}). ESXi requires VT-d / IOMMU for device memory isolation "
+            "and direct DMA. Critical Blocker: Enable in BIOS."
+        ),
+        "na_rationale": "Directed I/O attribute not exposed in BIOS telemetry.",
+        "citation_suffix": "Processor Configuration",
+    },
+    "LogicalProc": {
+        "keys": ("CbsCmnCpuSmtCtrl", "IntelHyperThread", "LogicalProc", "SMT Mode", "SmtMode"),
+        "setting_name": "Hyper-Threading / SMT",
+        "expected_value": "Enabled",
+        "tokens": _ENABLED_SUBSTRINGS,
+        "match_mode": "substring",
+        "drift_severity": "warning",
+        "compliant_rationale": (
+            "Logical Processor / Hyper-Threading is Enabled. "
+            "Maximizes vCPU scheduling capacity and compute throughput."
+        ),
+        "drift_rationale": (
+            "Hyper-Threading is Disabled ({val}). Available logical cores are halved, "
+            "reducing VM consolidation density. Recommended: Enabled."
+        ),
+        "na_rationale": "Hyper-Threading attribute not exposed in BIOS telemetry.",
+        "citation_suffix": "Processor Configuration",
+    },
+    "ProcTurboMode": {
+        "keys": ("CbsCmnCpuCpb", "IntelTurboBoostTech", "ProcTurboMode", "Core Performance Boost", "CorePerformanceBoost"),
+        "setting_name": "Processor Turbo Boost",
+        "expected_value": "Enabled",
+        "tokens": _ENABLED_SUBSTRINGS,
+        "match_mode": "substring",
+        "drift_severity": "warning",
+        "compliant_rationale": (
+            "Processor Turbo Boost is Enabled. Allows processors to opportunistically "
+            "exceed base operating frequencies under workload demand."
+        ),
+        "drift_rationale": (
+            "Turbo Boost is Disabled ({val}). Processors are locked to base clock frequencies, "
+            "degrading peak compute throughput. Recommended: Enabled."
+        ),
+        "na_rationale": "Processor Turbo Boost attribute not exposed in BIOS telemetry.",
+        "citation_suffix": "Processor Configuration",
+    },
+    "SpeedStep": {
+        "keys": ("EnhancedIntelSpeedStep", "SpeedStep"),
+        "setting_name": "Enhanced Intel SpeedStep (EIST)",
+        "expected_value": "Enabled",
+        "tokens": _ENABLED_EXACT,
+        "match_mode": "exact",
+        "drift_severity": "info",
+        "compliant_rationale": (
+            "Enhanced Intel SpeedStep is Enabled. Permits ESXi host power policies to regulate dynamic P-states."
+        ),
+        "drift_rationale": (
+            "Enhanced Intel SpeedStep is Disabled ({val}). "
+            "Processor operates at static frequency without dynamic P-state scaling."
+        ),
+        "na_rationale": "SpeedStep attribute not exposed in BIOS telemetry.",
+        "citation": "vSphere 9.0 Performance Best Practices, Power Management (p. 22)",
+        "citation_url": VMWARE_PERF_GUIDE_URL,
+    },
+    "NUMAOptimize": {
+        "keys": ("NUMAOptimize",),
+        "setting_name": "NUMA Optimization",
+        "expected_value": "Enabled",
+        "tokens": _ENABLED_EXACT,
+        "match_mode": "exact",
+        "drift_severity": "warning",
+        "compliant_rationale": (
+            "NUMA Optimization is Enabled (Platform Default). "
+            "Hardware NUMA topology is exposed directly to the ESXi hypervisor."
+        ),
+        "drift_rationale": (
+            "NUMA Optimization is Disabled ({val}). Memory is interleaved across sockets, "
+            "hiding NUMA topology from ESXi. Recommended: Enabled."
+        ),
+        "na_rationale": "NUMA Optimization attribute not exposed in BIOS telemetry.",
+        "citation": "vSphere 9.0 Performance Best Practices, NUMA Considerations (p. 23)",
+        "citation_url": VMWARE_PERF_GUIDE_URL,
+    },
+    "HardwarePrefetch": {
+        "keys": ("HardwarePrefetch", "AdjacentCacheLinePrefetch"),
+        "setting_name": "Hardware & Cache Prefetchers",
+        "expected_value": "Enabled",
+        "tokens": _ENABLED_EXACT,
+        "match_mode": "exact",
+        "drift_severity": "warning",
+        "compliant_rationale": (
+            "Hardware & Cache Line Prefetchers are Enabled (Platform Default). "
+            "Data prefetching active across caches for sequential memory streaming."
+        ),
+        "drift_rationale": (
+            "Hardware Prefetcher is Disabled ({val}). Degrades memory streaming throughput "
+            "for virtual machine workloads. Recommended: Enabled."
+        ),
+        "na_rationale": "Hardware Prefetcher attribute not exposed in BIOS telemetry.",
+        "citation_suffix": "Processor Configuration",
+    },
+    "OptimizedPowerMode": {
+        "keys": ("OptimizedPowerMode",),
+        "setting_name": "Optimized Power Mode (M8 Intel)",
+        "expected_value": "Disabled",
+        "tokens": _DISABLED_SUBSTRINGS,
+        "match_mode": "substring",
+        "ignore_not_exposed": True,
+        "drift_severity": "warning",
+        "compliant_rationale": (
+            "Optimized Power Mode is Disabled. Ensures maximum deterministic performance "
+            "without uncore frequency throttling."
+        ),
+        "drift_rationale": (
+            "Optimized Power Mode is Enabled ({val}). "
+            "Cisco recommends Disabled for enterprise virtualization workloads."
+        ),
+        "na_rationale": "Optimized Power Mode attribute not exposed on this server generation.",
+        "citation_suffix": "BIOS Settings for Cisco UCS M8 Intel",
+    },
+}
+
 
 def _is_amd_cpu(cpu_info: Optional[Dict[str, Any]]) -> bool:
     """Check if processor architecture is AMD EPYC."""
@@ -100,7 +255,6 @@ def get_cisco_tuning_guide(
 
     # Specific AMD model prefixes in Cisco UCS
     if any(k in m_str for k in ("C125", "C225", "C245")):
-        # Check if CPU or model indicates AMD
         if is_amd or "AMD" in m_str:
             is_amd = True
 
@@ -117,7 +271,6 @@ def get_cisco_tuning_guide(
     elif "M4" in m_str or "M4" in bv_str:
         gen = "M4"
     else:
-        # Infer from CPU model if model string lacked generation
         cpu_model = str((cpu_info or {}).get("model") or "").lower()
         if "xeon 6" in cpu_model or "granite" in cpu_model:
             gen = "M8"
@@ -134,893 +287,394 @@ def get_cisco_tuning_guide(
     return CISCO_TUNING_GUIDES.get(key, CISCO_TUNING_GUIDES["M6-Intel"])
 
 
-def evaluate_cisco_bios_baseline(
-    bios_attrs: Optional[Dict[str, Any]],
-    cpu_info: Optional[Dict[str, Any]] = None,
-    is_esa_candidate: bool = False,
-    model: Optional[str] = None,
-    bios_version: Optional[str] = None,
+def _make_rule(
+    attribute: str,
+    setting_name: str,
+    current_value: str,
+    expected_value: str,
+    severity: Optional[str],
+    status: str,
+    rationale: str,
+    citation: str,
+    citation_url: str,
 ) -> Dict[str, Any]:
-    """Evaluate Cisco UCS BIOS configuration attributes against VCF 9.1 Golden Baseline.
+    """Build a canonical Cisco BIOS baseline rule evaluation record."""
+    return {
+        "attribute": attribute,
+        "setting_name": setting_name,
+        "current_value": current_value,
+        "expected_value": expected_value,
+        "severity": severity,
+        "status": status,
+        "rationale": rationale,
+        "citation": citation,
+        "citation_url": citation_url,
+    }
 
-    Evaluates 14 canonical performance, reliability, and security rules:
-      1. Intel VT / AMD-V: Expected Enabled (Critical Blocker if disabled)
-      2. Intel VT-d / AMD IOMMU: Expected Enabled (Critical Blocker if disabled)
-      3. Hyper-Threading / SMT: Expected Enabled (Warning if disabled)
-      4. Turbo Boost: Expected Enabled (Warning if disabled)
-      5. Enhanced Intel SpeedStep (EIST): Expected Enabled (Compliant)
-      6. Intel VMD: Expected Disabled for native NVMe pass-through (Critical Blocker for ESA)
-      7. Memory RAS: Expected ADDDC Sparing (Platform Default & Virtualization Recommended)
-      8. NUMA Optimization: Expected Enabled (Warning if disabled)
-      9. Sub-NUMA Clustering (SNC): Expected Disabled for general virtualization
-     10. CPU Performance Profile: Expected Enterprise or Custom
-     11. Workload Configuration: Expected IO Sensitive (Platform Default) or Balanced
-     12. Energy Performance Tuning: Expected OS (Platform Default, permits ESXi Host Power Policy)
-     13. Hardware & Cache Prefetchers: Expected Enabled (Platform Default)
-     14. Boot Mode: Expected UEFI (Critical Blocker if legacy BIOS)
 
-    Args:
-        bios_attrs: Dictionary of BIOS attributes (raw or normalized).
-        cpu_info: CPU summary information dictionary.
-        is_esa_candidate: Boolean indicating whether server is targeted for vSAN ESA.
-        model: Server hardware model string (e.g. UCSC-C240-M6S).
-        bios_version: Server BIOS firmware version string.
+def _first_attr(
+    attrs: Dict[str, Any],
+    keys: Tuple[str, ...],
+    ignore_not_exposed: bool = False,
+) -> Optional[str]:
+    """Return the first non-empty string value among candidate attribute keys."""
+    raw = None
+    for key in keys:
+        candidate = attrs.get(key)
+        if candidate:
+            raw = candidate
+            break
+    if raw is None:
+        return None
+    val = str(raw).strip()
+    if not val:
+        return None
+    if ignore_not_exposed and val.lower() == "not exposed":
+        return None
+    return val
 
-    Returns:
-        Dictionary with compliance percentage, total drift count, severity counts,
-        badge, per-attribute drift breakdown, and generation-specific whitepaper link.
-    """
-    from ..collector.oem.cisco import normalize_cisco_bios_attributes
 
-    raw_attrs = bios_attrs if isinstance(bios_attrs, dict) else {}
-    norm_attrs = normalize_cisco_bios_attributes(raw_attrs)
-    attrs = dict(raw_attrs)
-    attrs.update(norm_attrs)
-
-    guide = get_cisco_tuning_guide(model, bios_version, cpu_info)
-    guide_title = guide["title"]
-    guide_url = guide["url"]
-
-    rules: List[Dict[str, Any]] = []
-
-    # ── Rule 1: Hardware Virtualization (Intel VT / AMD SVM) ────────────────
-    vt_val = attrs.get("CbsCmnCpuSvmMode") or attrs.get("IntelVT") or attrs.get("ProcVirtualization") or attrs.get("SVM Mode") or attrs.get("SvmMode")
-    if vt_val is not None and str(vt_val).strip():
-        val = str(vt_val).strip()
-        val_lower = val.lower()
-        if any(ok in val_lower for ok in ("enabled", "true", "1", "enable", "auto", "platform-default")):
-            rules.append({
-                "attribute": "ProcVirtualization",
-                "setting_name": "Hardware Virtualization (Intel VT / AMD-V)",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Hardware-assisted CPU virtualization is Enabled. Required for VMware ESXi 64-bit hypervisor execution.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "ProcVirtualization",
-                "setting_name": "Hardware Virtualization (Intel VT / AMD-V)",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": "blocker",
-                "status": "drifted",
-                "rationale": f"Hardware virtualization is Disabled ({val}). ESXi cannot run 64-bit virtual machines. Critical Blocker: Enable Intel VT / AMD-V in BIOS.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
+def _eval_binary_rule(
+    attrs: Dict[str, Any],
+    attribute: str,
+    guide_title: str,
+    guide_url: str,
+) -> Dict[str, Any]:
+    """Evaluate a table-driven binary Enabled/Disabled Cisco BIOS rule."""
+    spec = _BINARY_RULE_SPECS[attribute]
+    citation = spec.get("citation") or f"{guide_title}, {spec['citation_suffix']}"
+    citation_url = spec.get("citation_url") or guide_url
+    val = _first_attr(attrs, spec["keys"], ignore_not_exposed=spec.get("ignore_not_exposed", False))
+    if val is None:
+        return _make_rule(
+            attribute,
+            spec["setting_name"],
+            "Not Exposed",
+            spec["expected_value"],
+            None,
+            "not_applicable",
+            spec["na_rationale"],
+            citation,
+            citation_url,
+        )
+    val_lower = val.lower()
+    if spec["match_mode"] == "exact":
+        is_ok = val_lower in spec["tokens"]
     else:
-        rules.append({
-            "attribute": "ProcVirtualization",
-            "setting_name": "Hardware Virtualization (Intel VT / AMD-V)",
-            "current_value": "Not Exposed",
-            "expected_value": "Enabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Hardware virtualization attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, Processor Configuration",
-            "citation_url": guide_url,
-        })
-
-    # ── Rule 2: Directed I/O (Intel VT-d / AMD IOMMU) ───────────────────────
-    vtd_val = (
-        attrs.get("CbsCmnGnbNbIOMMU")
-        or attrs.get("CbsCmnGnbNbIommu")
-        or attrs.get("AmdIoMmu")
-        or attrs.get("IntelVTD")
-        or attrs.get("VtdSupport")
-        or attrs.get("IOMMU")
-        or attrs.get("Iommu")
+        is_ok = any(tok in val_lower for tok in spec["tokens"])
+    if is_ok:
+        return _make_rule(
+            attribute,
+            spec["setting_name"],
+            val,
+            spec["expected_value"],
+            None,
+            "compliant",
+            spec["compliant_rationale"],
+            citation,
+            citation_url,
+        )
+    return _make_rule(
+        attribute,
+        spec["setting_name"],
+        val,
+        spec["expected_value"],
+        spec["drift_severity"],
+        "drifted",
+        spec["drift_rationale"].format(val=val),
+        citation,
+        citation_url,
     )
-    if vtd_val is not None and str(vtd_val).strip():
-        val = str(vtd_val).strip()
-        val_lower = val.lower()
-        if any(ok in val_lower for ok in ("enabled", "true", "1", "enable", "auto", "platform-default")):
-            rules.append({
-                "attribute": "VtdSupport",
-                "setting_name": "Directed I/O (Intel VT-d / AMD IOMMU)",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Intel VT for Directed I/O (VT-d / AMD IOMMU) is Enabled (or Auto). Required for DMA isolation, memory protection, and PCIe passthrough.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "VtdSupport",
-                "setting_name": "Directed I/O (Intel VT-d / AMD IOMMU)",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": "blocker",
-                "status": "drifted",
-                "rationale": f"Directed I/O is Disabled ({val}). ESXi requires VT-d / IOMMU for device memory isolation and direct DMA. Critical Blocker: Enable in BIOS.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "VtdSupport",
-            "setting_name": "Directed I/O (Intel VT-d / AMD IOMMU)",
-            "current_value": "Not Exposed",
-            "expected_value": "Enabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Directed I/O attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, Processor Configuration",
-            "citation_url": guide_url,
-        })
 
-    # ── Rule 3: Hyper-Threading / Logical Processor ─────────────────────────
-    ht_val = (
-        attrs.get("CbsCmnCpuSmtCtrl")
-        or attrs.get("IntelHyperThread")
-        or attrs.get("LogicalProc")
-        or attrs.get("SMT Mode")
-        or attrs.get("SmtMode")
+
+def _eval_vmd_rule(attrs: Dict[str, Any], is_esa_candidate: bool) -> Dict[str, Any]:
+    """Rule 6: Intel Volume Management Device (VMD)."""
+    citation = "VMware Cloud Foundation 9.1 Architecture Guide — vSAN ESA Storage Requirements"
+    val = _first_attr(attrs, ("VMDEnable", "VmdSupport"))
+    if val is None:
+        return _make_rule(
+            "VmdSupport", "Intel Volume Management Device (VMD)", "Not Exposed", "Disabled",
+            None, "not_applicable", "Intel VMD attribute not exposed in BIOS telemetry.",
+            citation, VCF_ARCH_GUIDE_URL,
+        )
+    if val.lower() in _DISABLED_EXACT:
+        return _make_rule(
+            "VmdSupport", "Intel Volume Management Device (VMD)", val, "Disabled",
+            None, "compliant",
+            "Intel VMD is Disabled in BIOS (Platform Default). Native PCIe pass-through mode active for vSAN ESA NVMe SSDs.",
+            citation, VCF_ARCH_GUIDE_URL,
+        )
+    sev = "blocker" if is_esa_candidate else "warning"
+    return _make_rule(
+        "VmdSupport", "Intel Volume Management Device (VMD)", val, "Disabled",
+        sev, "drifted",
+        (
+            f"Intel VMD is Enabled ({val}). For vSAN ESA, Intel VMD must be Disabled in BIOS to permit native NVMe driver "
+            f"direct attachment. {'Critical Blocker for vSAN ESA.' if is_esa_candidate else 'Recommended Disabled for native NVMe performance.'}"
+        ),
+        citation, VCF_ARCH_GUIDE_URL,
     )
-    if ht_val is not None and str(ht_val).strip():
-        val = str(ht_val).strip()
-        val_lower = val.lower()
-        if any(ok in val_lower for ok in ("enabled", "true", "1", "enable", "auto", "platform-default")):
-            rules.append({
-                "attribute": "LogicalProc",
-                "setting_name": "Hyper-Threading / SMT",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Logical Processor / Hyper-Threading is Enabled. Maximizes vCPU scheduling capacity and compute throughput.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "LogicalProc",
-                "setting_name": "Hyper-Threading / SMT",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": "warning",
-                "status": "drifted",
-                "rationale": f"Hyper-Threading is Disabled ({val}). Available logical cores are halved, reducing VM consolidation density. Recommended: Enabled.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "LogicalProc",
-            "setting_name": "Hyper-Threading / SMT",
-            "current_value": "Not Exposed",
-            "expected_value": "Enabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Hyper-Threading attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, Processor Configuration",
-            "citation_url": guide_url,
-        })
 
-    # ── Rule 4: Turbo Boost / Core Performance Boost ────────────────────────
-    turbo_val = (
-        attrs.get("CbsCmnCpuCpb")
-        or attrs.get("IntelTurboBoostTech")
-        or attrs.get("ProcTurboMode")
-        or attrs.get("Core Performance Boost")
-        or attrs.get("CorePerformanceBoost")
+
+def _eval_memory_ras(attrs: Dict[str, Any], guide_title: str, guide_url: str) -> Dict[str, Any]:
+    """Rule 7: Memory RAS (SelectMemoryRAS)."""
+    citation = f"{guide_title}, Memory RAS Configuration"
+    val = _first_attr(attrs, ("SelectMemoryRAS", "MemOpMode"))
+    if val is None:
+        return _make_rule(
+            "MemOpMode", "Memory RAS Configuration", "Not Exposed", "ADDDC Sparing",
+            None, "not_applicable", "Memory RAS attribute not exposed in BIOS telemetry.",
+            citation, guide_url,
+        )
+    v_low = val.lower()
+    if "adddc" in v_low:
+        return _make_rule(
+            "MemOpMode", "Memory RAS Configuration", val, "ADDDC Sparing / Maximum Performance",
+            None, "compliant",
+            (
+                "ADDDC Sparing is active (Cisco Platform Default & Virtualization Recommended). Adaptive Double Device Data "
+                "Correction provides enterprise DRAM rank fault tolerance with minimal latency overhead."
+            ),
+            citation, guide_url,
+        )
+    if "max" in v_low or "perf" in v_low:
+        return _make_rule(
+            "MemOpMode", "Memory RAS Configuration", val, "ADDDC Sparing / Maximum Performance",
+            None, "compliant",
+            "Maximum Performance mode active. Standard ECC operation without sparing overhead; full memory bandwidth available.",
+            citation, guide_url,
+        )
+    if "mirror" in v_low:
+        return _make_rule(
+            "MemOpMode", "Memory RAS Configuration", val, "ADDDC Sparing / Maximum Performance",
+            "warning", "drifted",
+            (
+                f"Memory Mirroring is active ({val}). 50% of installed memory capacity is consumed as mirror redundancy. "
+                "Re-validate vSAN node usable RAM sizing."
+            ),
+            "vSphere 9.0 Performance Best Practices, Memory Configuration", VMWARE_PERF_GUIDE_URL,
+        )
+    return _make_rule(
+        "MemOpMode", "Memory RAS Configuration", val, "ADDDC Sparing / Maximum Performance",
+        "info", "compliant", f"Memory RAS operating mode is {val}.", citation, guide_url,
     )
-    if turbo_val is not None and str(turbo_val).strip():
-        val = str(turbo_val).strip()
-        val_lower = val.lower()
-        if any(ok in val_lower for ok in ("enabled", "true", "1", "enable", "auto", "platform-default")):
-            rules.append({
-                "attribute": "ProcTurboMode",
-                "setting_name": "Processor Turbo Boost",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Processor Turbo Boost is Enabled. Allows processors to opportunistically exceed base operating frequencies under workload demand.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "ProcTurboMode",
-                "setting_name": "Processor Turbo Boost",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": "warning",
-                "status": "drifted",
-                "rationale": f"Turbo Boost is Disabled ({val}). Processors are locked to base clock frequencies, degrading peak compute throughput. Recommended: Enabled.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
+
+
+def _eval_sub_numa_clustering(attrs: Dict[str, Any], guide_title: str, guide_url: str) -> Dict[str, Any]:
+    """Rule 9: Sub-NUMA Clustering (SNC) / AMD NPS."""
+    citation = f"{guide_title}, Memory Configuration"
+    val = _first_attr(attrs, ("SNC", "SubNumaCluster", "NumaNodesPerSocket"))
+    if val is None:
+        return _make_rule(
+            "SubNumaCluster", "Sub-NUMA Clustering (SNC)", "Not Exposed", "Disabled",
+            None, "not_applicable", "Sub-NUMA Clustering attribute not exposed in BIOS telemetry.",
+            citation, guide_url,
+        )
+    if val.lower() in ("disabled", "auto", "off", "1", "nps1"):
+        rationale = "Sub-NUMA Clustering is Disabled (Platform Default). Sockets exposed as single NUMA domains, optimal for general-purpose virtualization."
     else:
-        rules.append({
-            "attribute": "ProcTurboMode",
-            "setting_name": "Processor Turbo Boost",
-            "current_value": "Not Exposed",
-            "expected_value": "Enabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Processor Turbo Boost attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, Processor Configuration",
-            "citation_url": guide_url,
-        })
+        rationale = f"Sub-NUMA Clustering is set to {val}. Sockets partitioned into sub-NUMA domains; ensure VMs are sized to fit within cluster boundaries."
+    return _make_rule(
+        "SubNumaCluster", "Sub-NUMA Clustering (SNC)", val, "Disabled / SNC2",
+        None, "compliant", rationale, citation, guide_url,
+    )
 
-    # ── Rule 5: Enhanced Intel SpeedStep (EIST) ─────────────────────────────
-    eist_val = attrs.get("EnhancedIntelSpeedStep") or attrs.get("SpeedStep")
-    if eist_val is not None and str(eist_val).strip():
-        val = str(eist_val).strip()
-        if val.lower() in ("enabled", "true", "1", "enable"):
-            rules.append({
-                "attribute": "SpeedStep",
-                "setting_name": "Enhanced Intel SpeedStep (EIST)",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Enhanced Intel SpeedStep is Enabled. Permits ESXi host power policies to regulate dynamic P-states.",
-                "citation": "vSphere 9.0 Performance Best Practices, Power Management (p. 22)",
-                "citation_url": VMWARE_PERF_GUIDE_URL,
-            })
-        else:
-            rules.append({
-                "attribute": "SpeedStep",
-                "setting_name": "Enhanced Intel SpeedStep (EIST)",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": "info",
-                "status": "drifted",
-                "rationale": f"Enhanced Intel SpeedStep is Disabled ({val}). Processor operates at static frequency without dynamic P-state scaling.",
-                "citation": "vSphere 9.0 Performance Best Practices, Power Management (p. 22)",
-                "citation_url": VMWARE_PERF_GUIDE_URL,
-            })
+
+def _eval_cpu_perf_profile(attrs: Dict[str, Any], guide_title: str, guide_url: str) -> Dict[str, Any]:
+    """Rule 10: CPU Performance Profile."""
+    citation = f"{guide_title}, BIOS Profile Settings"
+    val = _first_attr(attrs, ("CPUPerformance", "SysProfile"))
+    if val is None:
+        return _make_rule(
+            "SysProfile", "CPU Performance Profile", "Not Exposed", "Enterprise",
+            None, "not_applicable", "CPU Performance profile attribute not exposed in BIOS telemetry.",
+            citation, guide_url,
+        )
+    v_low = val.lower()
+    if any(k in v_low for k in ("enterprise", "throughput", "hpc", "custom", "performance")):
+        return _make_rule(
+            "SysProfile", "CPU Performance Profile", val, "Enterprise / Custom",
+            None, "compliant",
+            f"CPU Performance is set to {val} (Cisco Platform Default). Prefetchers and acceleration knobs tuned for enterprise virtualization.",
+            citation, guide_url,
+        )
+    if "power" in v_low or "energy" in v_low:
+        return _make_rule(
+            "SysProfile", "CPU Performance Profile", val, "Enterprise / Custom",
+            "warning", "drifted",
+            f"CPU Performance profile is tuned for power savings ({val}). May degrade vSAN latency and VM performance. Recommended: Enterprise.",
+            citation, guide_url,
+        )
+    return _make_rule(
+        "SysProfile", "CPU Performance Profile", val, "Enterprise / Custom",
+        None, "compliant", f"CPU Performance profile is {val}.", citation, guide_url,
+    )
+
+
+def _eval_workload_config(attrs: Dict[str, Any], guide_title: str, guide_url: str) -> Dict[str, Any]:
+    """Rule 11: Workload Configuration."""
+    citation = f"{guide_title}, Workload Configuration"
+    val = _first_attr(attrs, ("WorkLdConfig",))
+    if val is None:
+        return _make_rule(
+            "WorkLdConfig", "Workload Configuration", "Not Exposed", "IO Sensitive",
+            None, "not_applicable", "Workload Configuration attribute not exposed in BIOS telemetry.",
+            citation, guide_url,
+        )
+    v_low = val.lower()
+    if "io" in v_low or "sensitive" in v_low or "balanced" in v_low:
+        return _make_rule(
+            "WorkLdConfig", "Workload Configuration", val, "IO Sensitive / Balanced",
+            None, "compliant",
+            f"Workload Configuration is set to {val} (Cisco Platform Default). Maximizes I/O and memory throughput across interconnect links.",
+            citation, guide_url,
+        )
+    return _make_rule(
+        "WorkLdConfig", "Workload Configuration", val, "IO Sensitive",
+        "info", "compliant", f"Workload Configuration is set to {val}.", citation, guide_url,
+    )
+
+
+def _eval_energy_perf_tuning(attrs: Dict[str, Any]) -> Dict[str, Any]:
+    """Rule 12: Energy Performance Tuning (PwrPerfTuning)."""
+    citation = "vSphere 9.0 Performance Best Practices, Power Management (p. 22)"
+    val = _first_attr(attrs, ("PwrPerfTuning",))
+    if val is None:
+        return _make_rule(
+            "PwrPerfTuning", "Energy Performance Tuning", "Not Exposed", "OS",
+            None, "not_applicable", "Energy Performance Tuning attribute not exposed in BIOS telemetry.",
+            citation, VMWARE_PERF_GUIDE_URL,
+        )
+    if "os" in val.lower():
+        rationale = "Energy Performance Tuning is set to OS (Cisco Platform Default). Operating system (ESXi) Host Power Policy governs CPU energy bias."
     else:
-        rules.append({
-            "attribute": "SpeedStep",
-            "setting_name": "Enhanced Intel SpeedStep (EIST)",
-            "current_value": "Not Exposed",
-            "expected_value": "Enabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "SpeedStep attribute not exposed in BIOS telemetry.",
-            "citation": "vSphere 9.0 Performance Best Practices, Power Management (p. 22)",
-            "citation_url": VMWARE_PERF_GUIDE_URL,
-        })
+        rationale = f"Energy Performance Tuning is set to {val}."
+    return _make_rule(
+        "PwrPerfTuning", "Energy Performance Tuning", val, "OS / BIOS",
+        None, "compliant", rationale, citation, VMWARE_PERF_GUIDE_URL,
+    )
 
-    # ── Rule 6: Intel VMD (Volume Management Device) ────────────────────────
-    vmd_val = attrs.get("VMDEnable") or attrs.get("VmdSupport")
-    if vmd_val is not None and str(vmd_val).strip():
-        val = str(vmd_val).strip()
-        if val.lower() in ("disabled", "false", "0", "disable"):
-            rules.append({
-                "attribute": "VmdSupport",
-                "setting_name": "Intel Volume Management Device (VMD)",
-                "current_value": val,
-                "expected_value": "Disabled",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Intel VMD is Disabled in BIOS (Platform Default). Native PCIe pass-through mode active for vSAN ESA NVMe SSDs.",
-                "citation": "VMware Cloud Foundation 9.1 Architecture Guide — vSAN ESA Storage Requirements",
-                "citation_url": "https://docs.vmware.com/en/VMware-Cloud-Foundation/index.html",
-            })
-        else:
-            sev = "blocker" if is_esa_candidate else "warning"
-            rules.append({
-                "attribute": "VmdSupport",
-                "setting_name": "Intel Volume Management Device (VMD)",
-                "current_value": val,
-                "expected_value": "Disabled",
-                "severity": sev,
-                "status": "drifted",
-                "rationale": (
-                    f"Intel VMD is Enabled ({val}). For vSAN ESA, Intel VMD must be Disabled in BIOS to permit native NVMe driver "
-                    f"direct attachment. {'Critical Blocker for vSAN ESA.' if is_esa_candidate else 'Recommended Disabled for native NVMe performance.'}"
-                ),
-                "citation": "VMware Cloud Foundation 9.1 Architecture Guide — vSAN ESA Storage Requirements",
-                "citation_url": "https://docs.vmware.com/en/VMware-Cloud-Foundation/index.html",
-            })
+
+def _eval_boot_mode(attrs: Dict[str, Any]) -> Dict[str, Any]:
+    """Rule 14: System Boot Mode."""
+    citation = "VMware Cloud Foundation 9.1 Architecture and Deployment Guide"
+    val = _first_attr(attrs, ("BootMode",), ignore_not_exposed=True)
+    if val is None:
+        return _make_rule(
+            "BootMode", "System Boot Mode", "Not Exposed", "UEFI",
+            None, "not_applicable", "Boot Mode attribute not exposed in BIOS telemetry.",
+            citation, VCF_ARCH_GUIDE_URL,
+        )
+    v_low = val.lower()
+    if "uefi" in v_low:
+        return _make_rule(
+            "BootMode", "System Boot Mode", val, "UEFI",
+            None, "compliant",
+            f"Boot Mode is {val}. Broadcom VCF 9.1 mandates Pure UEFI boot mode across all workload and management domains.",
+            citation, VCF_ARCH_GUIDE_URL,
+        )
+    if any(k in v_low for k in ("unknown", "none", "n/a")):
+        return _make_rule(
+            "BootMode", "System Boot Mode", val, "UEFI",
+            "warning", "drifted",
+            f"Boot Mode is {val} in BIOS telemetry. Broadcom VCF 9.1 mandates Pure UEFI boot mode across all hosts.",
+            citation, VCF_ARCH_GUIDE_URL,
+        )
+    return _make_rule(
+        "BootMode", "System Boot Mode", val, "UEFI",
+        "blocker", "drifted",
+        f"Boot Mode is Legacy CSM ({val}). Broadcom VCF 9.1 mandates Pure UEFI boot mode. Critical Blocker: Switch to UEFI.",
+        citation, VCF_ARCH_GUIDE_URL,
+    )
+
+
+def _eval_core_cstates(attrs: Dict[str, Any], guide_title: str, guide_url: str) -> Dict[str, Any]:
+    """Rule 15: Processor Core C-States & C1E."""
+    citation = f"{guide_title}, Processor Power Management"
+    val = _first_attr(attrs, ("CoreCState", "ProcCStates", "C1E", "C6State"), ignore_not_exposed=True)
+    if val is None:
+        return _make_rule(
+            "CoreCState", "Processor Core C-States", "Not Exposed", "Disabled / Enabled",
+            None, "not_applicable", "Processor Core C-States attribute not exposed in BIOS telemetry.",
+            citation, guide_url,
+        )
+    if any(ok in val.lower() for ok in ("disabled", "off", "0", "no")):
+        rationale = (
+            "Core C-States are Disabled. Cisco UCS M5 tuning guide and VMware KB 1018206 recommend disabling C-states "
+            "for latency-sensitive workloads to eliminate core sleep wake-up transitions. "
+            "When BIOS is set to high performance, Cisco recommends setting ESXi Host Power Policy to High Performance."
+        )
     else:
-        rules.append({
-            "attribute": "VmdSupport",
-            "setting_name": "Intel Volume Management Device (VMD)",
-            "current_value": "Not Exposed",
-            "expected_value": "Disabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Intel VMD attribute not exposed in BIOS telemetry.",
-            "citation": "VMware Cloud Foundation 9.1 Architecture Guide — vSAN ESA Storage Requirements",
-            "citation_url": "https://docs.vmware.com/en/VMware-Cloud-Foundation/index.html",
-        })
+        rationale = (
+            f"Core C-States are Enabled ({val}). In Cisco UCS M6/M7/M8 virtualization guidance, C-states are enabled "
+            "to allow idle cores to enter low-power sleep and yield higher Turbo Boost frequencies for active cores. "
+            "(Note: In M5, Cisco recommended disabling C-states; for lowest deterministic latency per KB 1018206, disable C-states)."
+        )
+    return _make_rule(
+        "CoreCState", "Processor Core C-States", val, "Disabled (MaxPerf) / Enabled (Dynamic Turbo)",
+        None, "compliant", rationale, citation, guide_url,
+    )
 
-    # ── Rule 7: Memory RAS (SelectMemoryRAS) ────────────────────────────────
-    ras_val = attrs.get("SelectMemoryRAS") or attrs.get("MemOpMode")
-    if ras_val is not None and str(ras_val).strip():
-        val = str(ras_val).strip()
-        v_low = val.lower()
-        if "adddc" in v_low:
-            rules.append({
-                "attribute": "MemOpMode",
-                "setting_name": "Memory RAS Configuration",
-                "current_value": val,
-                "expected_value": "ADDDC Sparing / Maximum Performance",
-                "severity": None,
-                "status": "compliant",
-                "rationale": (
-                    "ADDDC Sparing is active (Cisco Platform Default & Virtualization Recommended). Adaptive Double Device Data "
-                    "Correction provides enterprise DRAM rank fault tolerance with minimal latency overhead."
-                ),
-                "citation": f"{guide_title}, Memory RAS Configuration",
-                "citation_url": guide_url,
-            })
-        elif "max" in v_low or "perf" in v_low:
-            rules.append({
-                "attribute": "MemOpMode",
-                "setting_name": "Memory RAS Configuration",
-                "current_value": val,
-                "expected_value": "ADDDC Sparing / Maximum Performance",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Maximum Performance mode active. Standard ECC operation without sparing overhead; full memory bandwidth available.",
-                "citation": f"{guide_title}, Memory RAS Configuration",
-                "citation_url": guide_url,
-            })
-        elif "mirror" in v_low:
-            rules.append({
-                "attribute": "MemOpMode",
-                "setting_name": "Memory RAS Configuration",
-                "current_value": val,
-                "expected_value": "ADDDC Sparing / Maximum Performance",
-                "severity": "warning",
-                "status": "drifted",
-                "rationale": (
-                    f"Memory Mirroring is active ({val}). 50% of installed memory capacity is consumed as mirror redundancy. "
-                    "Re-validate vSAN node usable RAM sizing."
-                ),
-                "citation": "vSphere 9.0 Performance Best Practices, Memory Configuration",
-                "citation_url": VMWARE_PERF_GUIDE_URL,
-            })
-        else:
-            rules.append({
-                "attribute": "MemOpMode",
-                "setting_name": "Memory RAS Configuration",
-                "current_value": val,
-                "expected_value": "ADDDC Sparing / Maximum Performance",
-                "severity": "info",
-                "status": "compliant",
-                "rationale": f"Memory RAS operating mode is {val}.",
-                "citation": f"{guide_title}, Memory RAS Configuration",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "MemOpMode",
-            "setting_name": "Memory RAS Configuration",
-            "current_value": "Not Exposed",
-            "expected_value": "ADDDC Sparing",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Memory RAS attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, Memory RAS Configuration",
-            "citation_url": guide_url,
-        })
 
-    # ── Rule 8: NUMA Optimization (NUMAOptimize) ────────────────────────────
-    numa_val = attrs.get("NUMAOptimize")
-    if numa_val is not None and str(numa_val).strip():
-        val = str(numa_val).strip()
-        if val.lower() in ("enabled", "true", "1", "enable"):
-            rules.append({
-                "attribute": "NUMAOptimize",
-                "setting_name": "NUMA Optimization",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "NUMA Optimization is Enabled (Platform Default). Hardware NUMA topology is exposed directly to the ESXi hypervisor.",
-                "citation": "vSphere 9.0 Performance Best Practices, NUMA Considerations (p. 23)",
-                "citation_url": VMWARE_PERF_GUIDE_URL,
-            })
-        else:
-            rules.append({
-                "attribute": "NUMAOptimize",
-                "setting_name": "NUMA Optimization",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": "warning",
-                "status": "drifted",
-                "rationale": f"NUMA Optimization is Disabled ({val}). Memory is interleaved across sockets, hiding NUMA topology from ESXi. Recommended: Enabled.",
-                "citation": "vSphere 9.0 Performance Best Practices, NUMA Considerations (p. 23)",
-                "citation_url": VMWARE_PERF_GUIDE_URL,
-            })
-    else:
-        rules.append({
-            "attribute": "NUMAOptimize",
-            "setting_name": "NUMA Optimization",
-            "current_value": "Not Exposed",
-            "expected_value": "Enabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "NUMA Optimization attribute not exposed in BIOS telemetry.",
-            "citation": "vSphere 9.0 Performance Best Practices, NUMA Considerations (p. 23)",
-            "citation_url": VMWARE_PERF_GUIDE_URL,
-        })
+def _eval_latency_optimized_mode(attrs: Dict[str, Any], guide_title: str, guide_url: str) -> Dict[str, Any]:
+    """Rule 16: Latency Optimized Mode (Cisco UCS M8 Intel)."""
+    citation = f"{guide_title}, BIOS Settings for Cisco UCS M8 Intel"
+    val = _first_attr(attrs, ("LatencyOptimizedMode", "LatencyOptMode"), ignore_not_exposed=True)
+    if val is None:
+        return _make_rule(
+            "LatencyOptimizedMode", "Latency Optimized Mode (M8 Intel)", "Not Exposed", "Enabled / Disabled",
+            None, "not_applicable", "Latency Optimized Mode attribute not exposed on this server generation.",
+            citation, guide_url,
+        )
+    val_lower = val.lower()
+    if "enable" in val_lower:
+        return _make_rule(
+            "LatencyOptimizedMode", "Latency Optimized Mode (M8 Intel)", val,
+            "Enabled (Low-Latency) / Disabled (Throughput)", None, "compliant",
+            "Latency Optimized Mode is Enabled. Optimizes interconnect fabric latency for deterministic virtualization.",
+            citation, guide_url,
+        )
+    if "disable" in val_lower:
+        return _make_rule(
+            "LatencyOptimizedMode", "Latency Optimized Mode (M8 Intel)", val,
+            "Enabled (Low-Latency) / Disabled (Throughput)", None, "compliant",
+            "Latency Optimized Mode is Disabled. Maximizes all-core aggregate memory bandwidth for general virtualization.",
+            citation, guide_url,
+        )
+    return _make_rule(
+        "LatencyOptimizedMode", "Latency Optimized Mode (M8 Intel)", val,
+        "Enabled (Low-Latency) / Disabled (Throughput)", "info", "drifted",
+        f"Latency Optimized Mode is set to {val}.", citation, guide_url,
+    )
 
-    # ── Rule 9: Sub-NUMA Clustering (SNC) / AMD NPS ─────────────────────────
-    snc_val = attrs.get("SNC") or attrs.get("SubNumaCluster") or attrs.get("NumaNodesPerSocket")
-    if snc_val is not None and str(snc_val).strip():
-        val = str(snc_val).strip()
-        v_low = val.lower()
-        if v_low in ("disabled", "auto", "off", "1", "nps1"):
-            rules.append({
-                "attribute": "SubNumaCluster",
-                "setting_name": "Sub-NUMA Clustering (SNC)",
-                "current_value": val,
-                "expected_value": "Disabled / SNC2",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Sub-NUMA Clustering is Disabled (Platform Default). Sockets exposed as single NUMA domains, optimal for general-purpose virtualization.",
-                "citation": f"{guide_title}, Memory Configuration",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "SubNumaCluster",
-                "setting_name": "Sub-NUMA Clustering (SNC)",
-                "current_value": val,
-                "expected_value": "Disabled / SNC2",
-                "severity": None,
-                "status": "compliant",
-                "rationale": f"Sub-NUMA Clustering is set to {val}. Sockets partitioned into sub-NUMA domains; ensure VMs are sized to fit within cluster boundaries.",
-                "citation": f"{guide_title}, Memory Configuration",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "SubNumaCluster",
-            "setting_name": "Sub-NUMA Clustering (SNC)",
-            "current_value": "Not Exposed",
-            "expected_value": "Disabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Sub-NUMA Clustering attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, Memory Configuration",
-            "citation_url": guide_url,
-        })
 
-    # ── Rule 10: CPU Performance Profile ────────────────────────────────────
-    cpu_perf = attrs.get("CPUPerformance") or attrs.get("SysProfile")
-    if cpu_perf is not None and str(cpu_perf).strip():
-        val = str(cpu_perf).strip()
-        v_low = val.lower()
-        if any(k in v_low for k in ("enterprise", "throughput", "hpc", "custom", "performance")):
-            rules.append({
-                "attribute": "SysProfile",
-                "setting_name": "CPU Performance Profile",
-                "current_value": val,
-                "expected_value": "Enterprise / Custom",
-                "severity": None,
-                "status": "compliant",
-                "rationale": f"CPU Performance is set to {val} (Cisco Platform Default). Prefetchers and acceleration knobs tuned for enterprise virtualization.",
-                "citation": f"{guide_title}, BIOS Profile Settings",
-                "citation_url": guide_url,
-            })
-        elif "power" in v_low or "energy" in v_low:
-            rules.append({
-                "attribute": "SysProfile",
-                "setting_name": "CPU Performance Profile",
-                "current_value": val,
-                "expected_value": "Enterprise / Custom",
-                "severity": "warning",
-                "status": "drifted",
-                "rationale": f"CPU Performance profile is tuned for power savings ({val}). May degrade vSAN latency and VM performance. Recommended: Enterprise.",
-                "citation": f"{guide_title}, BIOS Profile Settings",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "SysProfile",
-                "setting_name": "CPU Performance Profile",
-                "current_value": val,
-                "expected_value": "Enterprise / Custom",
-                "severity": None,
-                "status": "compliant",
-                "rationale": f"CPU Performance profile is {val}.",
-                "citation": f"{guide_title}, BIOS Profile Settings",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "SysProfile",
-            "setting_name": "CPU Performance Profile",
-            "current_value": "Not Exposed",
-            "expected_value": "Enterprise",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "CPU Performance profile attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, BIOS Profile Settings",
-            "citation_url": guide_url,
-        })
+def _eval_amd_determinism(
+    attrs: Dict[str, Any],
+    guide_title: str,
+    guide_url: str,
+) -> Optional[Dict[str, Any]]:
+    """Rule 18: AMD Fabric & Determinism Tuning (AMD EPYC)."""
+    val = _first_attr(attrs, ("DeterminismSlider", "Determinism"))
+    if val is None:
+        return None
+    citation = f"{guide_title}, AMD Processor Configuration"
+    if "power" in val.lower():
+        return _make_rule(
+            "DeterminismSlider", "AMD Processor Determinism Slider", val, "Power Determinism",
+            None, "compliant",
+            "AMD Determinism Slider is set to Power Determinism. Cisco recommends Power determinism for consistent cross-core frequencies.",
+            citation, guide_url,
+        )
+    return _make_rule(
+        "DeterminismSlider", "AMD Processor Determinism Slider", val, "Power Determinism",
+        "info", "drifted",
+        f"AMD Determinism Slider is set to {val}. Cisco recommends Power determinism for deterministic performance across sockets.",
+        citation, guide_url,
+    )
 
-    # ── Rule 11: Workload Configuration ─────────────────────────────────────
-    workld = attrs.get("WorkLdConfig")
-    if workld is not None and str(workld).strip():
-        val = str(workld).strip()
-        v_low = val.lower()
-        if "io" in v_low or "sensitive" in v_low or "balanced" in v_low:
-            rules.append({
-                "attribute": "WorkLdConfig",
-                "setting_name": "Workload Configuration",
-                "current_value": val,
-                "expected_value": "IO Sensitive / Balanced",
-                "severity": None,
-                "status": "compliant",
-                "rationale": f"Workload Configuration is set to {val} (Cisco Platform Default). Maximizes I/O and memory throughput across interconnect links.",
-                "citation": f"{guide_title}, Workload Configuration",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "WorkLdConfig",
-                "setting_name": "Workload Configuration",
-                "current_value": val,
-                "expected_value": "IO Sensitive",
-                "severity": "info",
-                "status": "compliant",
-                "rationale": f"Workload Configuration is set to {val}.",
-                "citation": f"{guide_title}, Workload Configuration",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "WorkLdConfig",
-            "setting_name": "Workload Configuration",
-            "current_value": "Not Exposed",
-            "expected_value": "IO Sensitive",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Workload Configuration attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, Workload Configuration",
-            "citation_url": guide_url,
-        })
 
-    # ── Rule 12: Energy Performance Tuning (PwrPerfTuning) ───────────────────
-    pwr_tune = attrs.get("PwrPerfTuning")
-    if pwr_tune is not None and str(pwr_tune).strip():
-        val = str(pwr_tune).strip()
-        v_low = val.lower()
-        if "os" in v_low:
-            rules.append({
-                "attribute": "PwrPerfTuning",
-                "setting_name": "Energy Performance Tuning",
-                "current_value": val,
-                "expected_value": "OS / BIOS",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Energy Performance Tuning is set to OS (Cisco Platform Default). Operating system (ESXi) Host Power Policy governs CPU energy bias.",
-                "citation": "vSphere 9.0 Performance Best Practices, Power Management (p. 22)",
-                "citation_url": VMWARE_PERF_GUIDE_URL,
-            })
-        else:
-            rules.append({
-                "attribute": "PwrPerfTuning",
-                "setting_name": "Energy Performance Tuning",
-                "current_value": val,
-                "expected_value": "OS / BIOS",
-                "severity": None,
-                "status": "compliant",
-                "rationale": f"Energy Performance Tuning is set to {val}.",
-                "citation": "vSphere 9.0 Performance Best Practices, Power Management (p. 22)",
-                "citation_url": VMWARE_PERF_GUIDE_URL,
-            })
-    else:
-        rules.append({
-            "attribute": "PwrPerfTuning",
-            "setting_name": "Energy Performance Tuning",
-            "current_value": "Not Exposed",
-            "expected_value": "OS",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Energy Performance Tuning attribute not exposed in BIOS telemetry.",
-            "citation": "vSphere 9.0 Performance Best Practices, Power Management (p. 22)",
-            "citation_url": VMWARE_PERF_GUIDE_URL,
-        })
-
-    # ── Rule 13: Hardware & Cache Prefetchers ───────────────────────────────
-    hw_pref = attrs.get("HardwarePrefetch") or attrs.get("AdjacentCacheLinePrefetch")
-    if hw_pref is not None and str(hw_pref).strip():
-        val = str(hw_pref).strip()
-        if val.lower() in ("enabled", "true", "1", "enable"):
-            rules.append({
-                "attribute": "HardwarePrefetch",
-                "setting_name": "Hardware & Cache Prefetchers",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Hardware & Cache Line Prefetchers are Enabled (Platform Default). Data prefetching active across caches for sequential memory streaming.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "HardwarePrefetch",
-                "setting_name": "Hardware & Cache Prefetchers",
-                "current_value": val,
-                "expected_value": "Enabled",
-                "severity": "warning",
-                "status": "drifted",
-                "rationale": f"Hardware Prefetcher is Disabled ({val}). Degrades memory streaming throughput for virtual machine workloads. Recommended: Enabled.",
-                "citation": f"{guide_title}, Processor Configuration",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "HardwarePrefetch",
-            "setting_name": "Hardware & Cache Prefetchers",
-            "current_value": "Not Exposed",
-            "expected_value": "Enabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Hardware Prefetcher attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, Processor Configuration",
-            "citation_url": guide_url,
-        })
-
-    # ── Rule 14: Boot Mode ──────────────────────────────────────────────────
-    bm_val = attrs.get("BootMode")
-    if bm_val is not None and str(bm_val).strip() and str(bm_val).strip().lower() not in ("not exposed", ""):
-        val = str(bm_val).strip()
-        if "uefi" in val.lower():
-            rules.append({
-                "attribute": "BootMode",
-                "setting_name": "System Boot Mode",
-                "current_value": val,
-                "expected_value": "UEFI",
-                "severity": None,
-                "status": "compliant",
-                "rationale": f"Boot Mode is {val}. Broadcom VCF 9.1 mandates Pure UEFI boot mode across all workload and management domains.",
-                "citation": "VMware Cloud Foundation 9.1 Architecture and Deployment Guide",
-                "citation_url": "https://docs.vmware.com/en/VMware-Cloud-Foundation/index.html",
-            })
-        elif any(k in val.lower() for k in ("unknown", "none", "n/a")):
-            rules.append({
-                "attribute": "BootMode",
-                "setting_name": "System Boot Mode",
-                "current_value": val,
-                "expected_value": "UEFI",
-                "severity": "warning",
-                "status": "drifted",
-                "rationale": f"Boot Mode is {val} in BIOS telemetry. Broadcom VCF 9.1 mandates Pure UEFI boot mode across all hosts.",
-                "citation": "VMware Cloud Foundation 9.1 Architecture and Deployment Guide",
-                "citation_url": "https://docs.vmware.com/en/VMware-Cloud-Foundation/index.html",
-            })
-        else:
-            rules.append({
-                "attribute": "BootMode",
-                "setting_name": "System Boot Mode",
-                "current_value": val,
-                "expected_value": "UEFI",
-                "severity": "blocker",
-                "status": "drifted",
-                "rationale": f"Boot Mode is Legacy CSM ({val}). Broadcom VCF 9.1 mandates Pure UEFI boot mode. Critical Blocker: Switch to UEFI.",
-                "citation": "VMware Cloud Foundation 9.1 Architecture and Deployment Guide",
-                "citation_url": "https://docs.vmware.com/en/VMware-Cloud-Foundation/index.html",
-            })
-    else:
-        rules.append({
-            "attribute": "BootMode",
-            "setting_name": "System Boot Mode",
-            "current_value": "Not Exposed",
-            "expected_value": "UEFI",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Boot Mode attribute not exposed in BIOS telemetry.",
-            "citation": "VMware Cloud Foundation 9.1 Architecture and Deployment Guide",
-            "citation_url": "https://docs.vmware.com/en/VMware-Cloud-Foundation/index.html",
-        })
-
-    # ── Rule 15: Processor Core C-States & C1E ──────────────────────────────
-    cstate_val = attrs.get("CoreCState") or attrs.get("ProcCStates") or attrs.get("C1E") or attrs.get("C6State")
-    if cstate_val is not None and str(cstate_val).strip() and str(cstate_val).strip().lower() not in ("not exposed", ""):
-        val = str(cstate_val).strip()
-        val_lower = val.lower()
-        if any(ok in val_lower for ok in ["disabled", "off", "0", "no"]):
-            rules.append({
-                "attribute": "CoreCState",
-                "setting_name": "Processor Core C-States",
-                "current_value": val,
-                "expected_value": "Disabled (MaxPerf) / Enabled (Dynamic Turbo)",
-                "severity": None,
-                "status": "compliant",
-                "rationale": (
-                    "Core C-States are Disabled. Cisco UCS M5 tuning guide and VMware KB 1018206 recommend disabling C-states "
-                    "for latency-sensitive workloads to eliminate core sleep wake-up transitions. "
-                    "When BIOS is set to high performance, Cisco recommends setting ESXi Host Power Policy to High Performance."
-                ),
-                "citation": f"{guide_title}, Processor Power Management",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "CoreCState",
-                "setting_name": "Processor Core C-States",
-                "current_value": val,
-                "expected_value": "Disabled (MaxPerf) / Enabled (Dynamic Turbo)",
-                "severity": None,
-                "status": "compliant",
-                "rationale": (
-                    f"Core C-States are Enabled ({val}). In Cisco UCS M6/M7/M8 virtualization guidance, C-states are enabled "
-                    "to allow idle cores to enter low-power sleep and yield higher Turbo Boost frequencies for active cores. "
-                    "(Note: In M5, Cisco recommended disabling C-states; for lowest deterministic latency per KB 1018206, disable C-states)."
-                ),
-                "citation": f"{guide_title}, Processor Power Management",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "CoreCState",
-            "setting_name": "Processor Core C-States",
-            "current_value": "Not Exposed",
-            "expected_value": "Disabled / Enabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Processor Core C-States attribute not exposed in BIOS telemetry.",
-            "citation": f"{guide_title}, Processor Power Management",
-            "citation_url": guide_url,
-        })
-
-    # ── Rule 16: Latency Optimized Mode (Cisco UCS M8 Intel) ────────────────
-    lom_val = attrs.get("LatencyOptimizedMode") or attrs.get("LatencyOptMode")
-    if lom_val is not None and str(lom_val).strip() and str(lom_val).strip().lower() not in ("not exposed", ""):
-        val = str(lom_val).strip()
-        val_lower = val.lower()
-        if "enable" in val_lower:
-            rules.append({
-                "attribute": "LatencyOptimizedMode",
-                "setting_name": "Latency Optimized Mode (M8 Intel)",
-                "current_value": val,
-                "expected_value": "Enabled (Low-Latency) / Disabled (Throughput)",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Latency Optimized Mode is Enabled. Optimizes interconnect fabric latency for deterministic virtualization.",
-                "citation": f"{guide_title}, BIOS Settings for Cisco UCS M8 Intel",
-                "citation_url": guide_url,
-            })
-        elif "disable" in val_lower:
-            rules.append({
-                "attribute": "LatencyOptimizedMode",
-                "setting_name": "Latency Optimized Mode (M8 Intel)",
-                "current_value": val,
-                "expected_value": "Enabled (Low-Latency) / Disabled (Throughput)",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Latency Optimized Mode is Disabled. Maximizes all-core aggregate memory bandwidth for general virtualization.",
-                "citation": f"{guide_title}, BIOS Settings for Cisco UCS M8 Intel",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "LatencyOptimizedMode",
-                "setting_name": "Latency Optimized Mode (M8 Intel)",
-                "current_value": val,
-                "expected_value": "Enabled (Low-Latency) / Disabled (Throughput)",
-                "severity": "info",
-                "status": "drifted",
-                "rationale": f"Latency Optimized Mode is set to {val}.",
-                "citation": f"{guide_title}, BIOS Settings for Cisco UCS M8 Intel",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "LatencyOptimizedMode",
-            "setting_name": "Latency Optimized Mode (M8 Intel)",
-            "current_value": "Not Exposed",
-            "expected_value": "Enabled / Disabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Latency Optimized Mode attribute not exposed on this server generation.",
-            "citation": f"{guide_title}, BIOS Settings for Cisco UCS M8 Intel",
-            "citation_url": guide_url,
-        })
-
-    # ── Rule 17: Optimized Power Mode (Cisco UCS M8 Intel) ──────────────────
-    opm_val = attrs.get("OptimizedPowerMode")
-    if opm_val is not None and str(opm_val).strip() and str(opm_val).strip().lower() not in ("not exposed", ""):
-        val = str(opm_val).strip()
-        val_lower = val.lower()
-        if any(ok in val_lower for ok in ["disabled", "off", "0", "disable"]):
-            rules.append({
-                "attribute": "OptimizedPowerMode",
-                "setting_name": "Optimized Power Mode (M8 Intel)",
-                "current_value": val,
-                "expected_value": "Disabled",
-                "severity": None,
-                "status": "compliant",
-                "rationale": "Optimized Power Mode is Disabled. Ensures maximum deterministic performance without uncore frequency throttling.",
-                "citation": f"{guide_title}, BIOS Settings for Cisco UCS M8 Intel",
-                "citation_url": guide_url,
-            })
-        else:
-            rules.append({
-                "attribute": "OptimizedPowerMode",
-                "setting_name": "Optimized Power Mode (M8 Intel)",
-                "current_value": val,
-                "expected_value": "Disabled",
-                "severity": "warning",
-                "status": "drifted",
-                "rationale": f"Optimized Power Mode is Enabled ({val}). Cisco recommends Disabled for enterprise virtualization workloads.",
-                "citation": f"{guide_title}, BIOS Settings for Cisco UCS M8 Intel",
-                "citation_url": guide_url,
-            })
-    else:
-        rules.append({
-            "attribute": "OptimizedPowerMode",
-            "setting_name": "Optimized Power Mode (M8 Intel)",
-            "current_value": "Not Exposed",
-            "expected_value": "Disabled",
-            "severity": None,
-            "status": "not_applicable",
-            "rationale": "Optimized Power Mode attribute not exposed on this server generation.",
-            "citation": f"{guide_title}, BIOS Settings for Cisco UCS M8 Intel",
-            "citation_url": guide_url,
-        })
-
-    # ── Rule 18: AMD Fabric & Determinism Tuning (AMD EPYC) ─────────────────
-    if _is_amd_cpu(cpu_info) or "AMD" in str(model or "").upper():
-        amd_det = attrs.get("DeterminismSlider") or attrs.get("Determinism")
-        if amd_det is not None and str(amd_det).strip():
-            val = str(amd_det).strip()
-            if "power" in val.lower():
-                rules.append({
-                    "attribute": "DeterminismSlider",
-                    "setting_name": "AMD Processor Determinism Slider",
-                    "current_value": val,
-                    "expected_value": "Power Determinism",
-                    "severity": None,
-                    "status": "compliant",
-                    "rationale": "AMD Determinism Slider is set to Power Determinism. Cisco recommends Power determinism for consistent cross-core frequencies.",
-                    "citation": f"{guide_title}, AMD Processor Configuration",
-                    "citation_url": guide_url,
-                })
-            else:
-                rules.append({
-                    "attribute": "DeterminismSlider",
-                    "setting_name": "AMD Processor Determinism Slider",
-                    "current_value": val,
-                    "expected_value": "Power Determinism",
-                    "severity": "info",
-                    "status": "drifted",
-                    "rationale": f"AMD Determinism Slider is set to {val}. Cisco recommends Power determinism for deterministic performance across sockets.",
-                    "citation": f"{guide_title}, AMD Processor Configuration",
-                    "citation_url": guide_url,
-                })
-
-    # ── Aggregate Compliance & Scoring ──────────────────────────────────────
+def _score_cisco_rules(rules: List[Dict[str, Any]], guide: Dict[str, str]) -> Dict[str, Any]:
+    """Aggregate compliance metrics, severity counts, and status badge from evaluated rules."""
     applicable_rules = [r for r in rules if r.get("status") != "not_applicable"]
     total_rules = len(applicable_rules)
     drifts = [r for r in applicable_rules if r.get("status") == "drifted"]
@@ -1075,3 +729,78 @@ def evaluate_cisco_bios_baseline(
         "vmware_guide_title": VMWARE_PERF_GUIDE_TITLE,
         "vmware_guide_url": VMWARE_PERF_GUIDE_URL,
     }
+
+
+def evaluate_cisco_bios_baseline(
+    bios_attrs: Optional[Dict[str, Any]],
+    cpu_info: Optional[Dict[str, Any]] = None,
+    is_esa_candidate: bool = False,
+    model: Optional[str] = None,
+    bios_version: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Evaluate Cisco UCS BIOS configuration attributes against VCF 9.1 Golden Baseline.
+
+    Evaluates 14 canonical performance, reliability, and security rules:
+      1. Intel VT / AMD-V: Expected Enabled (Critical Blocker if disabled)
+      2. Intel VT-d / AMD IOMMU: Expected Enabled (Critical Blocker if disabled)
+      3. Hyper-Threading / SMT: Expected Enabled (Warning if disabled)
+      4. Turbo Boost: Expected Enabled (Warning if disabled)
+      5. Enhanced Intel SpeedStep (EIST): Expected Enabled (Compliant)
+      6. Intel VMD: Expected Disabled for native NVMe pass-through (Critical Blocker for ESA)
+      7. Memory RAS: Expected ADDDC Sparing (Platform Default & Virtualization Recommended)
+      8. NUMA Optimization: Expected Enabled (Warning if disabled)
+      9. Sub-NUMA Clustering (SNC): Expected Disabled for general virtualization
+     10. CPU Performance Profile: Expected Enterprise or Custom
+     11. Workload Configuration: Expected IO Sensitive (Platform Default) or Balanced
+     12. Energy Performance Tuning: Expected OS (Platform Default, permits ESXi Host Power Policy)
+     13. Hardware & Cache Prefetchers: Expected Enabled (Platform Default)
+     14. Boot Mode: Expected UEFI (Critical Blocker if legacy BIOS)
+
+    Args:
+        bios_attrs: Dictionary of BIOS attributes (raw or normalized).
+        cpu_info: CPU summary information dictionary.
+        is_esa_candidate: Boolean indicating whether server is targeted for vSAN ESA.
+        model: Server hardware model string (e.g. UCSC-C240-M6S).
+        bios_version: Server BIOS firmware version string.
+
+    Returns:
+        Dictionary with compliance percentage, total drift count, severity counts,
+        badge, per-attribute drift breakdown, and generation-specific whitepaper link.
+    """
+    from ..collector.oem.cisco import normalize_cisco_bios_attributes
+
+    raw_attrs = bios_attrs if isinstance(bios_attrs, dict) else {}
+    norm_attrs = normalize_cisco_bios_attributes(raw_attrs)
+    attrs = dict(raw_attrs)
+    attrs.update(norm_attrs)
+
+    guide = get_cisco_tuning_guide(model, bios_version, cpu_info)
+    guide_title = guide["title"]
+    guide_url = guide["url"]
+
+    rules: List[Dict[str, Any]] = [
+        _eval_binary_rule(attrs, "ProcVirtualization", guide_title, guide_url),
+        _eval_binary_rule(attrs, "VtdSupport", guide_title, guide_url),
+        _eval_binary_rule(attrs, "LogicalProc", guide_title, guide_url),
+        _eval_binary_rule(attrs, "ProcTurboMode", guide_title, guide_url),
+        _eval_binary_rule(attrs, "SpeedStep", guide_title, guide_url),
+        _eval_vmd_rule(attrs, is_esa_candidate),
+        _eval_memory_ras(attrs, guide_title, guide_url),
+        _eval_binary_rule(attrs, "NUMAOptimize", guide_title, guide_url),
+        _eval_sub_numa_clustering(attrs, guide_title, guide_url),
+        _eval_cpu_perf_profile(attrs, guide_title, guide_url),
+        _eval_workload_config(attrs, guide_title, guide_url),
+        _eval_energy_perf_tuning(attrs),
+        _eval_binary_rule(attrs, "HardwarePrefetch", guide_title, guide_url),
+        _eval_boot_mode(attrs),
+        _eval_core_cstates(attrs, guide_title, guide_url),
+        _eval_latency_optimized_mode(attrs, guide_title, guide_url),
+        _eval_binary_rule(attrs, "OptimizedPowerMode", guide_title, guide_url),
+    ]
+
+    if _is_amd_cpu(cpu_info) or "AMD" in str(model or "").upper():
+        amd_rule = _eval_amd_determinism(attrs, guide_title, guide_url)
+        if amd_rule is not None:
+            rules.append(amd_rule)
+
+    return _score_cisco_rules(rules, guide)

@@ -42,10 +42,10 @@ _REGISTRY: list = [
     (SupermicroCollector.VENDOR_MATCH,  SupermicroCollector),
     (CiscoCollector.VENDOR_MATCH,       CiscoCollector),
     (LenovoCollector.VENDOR_MATCH,      LenovoCollector),
-    (IntelBMCCollector.VENDOR_MATCH,    IntelBMCCollector),
     (QuantaCollector.VENDOR_MATCH,      QuantaCollector),
     (GigabyteCollector.VENDOR_MATCH,    GigabyteCollector),
     (ASRockCollector.VENDOR_MATCH,      ASRockCollector),
+    (IntelBMCCollector.VENDOR_MATCH,    IntelBMCCollector),
 ]
 
 
@@ -186,8 +186,10 @@ def create_collector(
     cand_text = _extract_vendor_text(root_data)
     matched_cls = _match_vendor(cand_text)
 
-    # Step 2: If root didn't yield a match, probe /Systems
-    if not matched_cls:
+    # Step 2: If root didn't yield a match — OR only matched IntelBMCCollector
+    # (which can appear via Oem.Intel_RackScale on Quanta/AMI/Supermicro BMCs) —
+    # probe /Systems/{0} so the actual system Manufacturer takes precedence.
+    if not matched_cls or matched_cls is IntelBMCCollector:
         sys_coll_uri = "/redfish/v1/Systems"
         if isinstance(root_data.get("Systems"), dict) and "@odata.id" in root_data["Systems"]:
             sys_coll_uri = root_data["Systems"]["@odata.id"]
@@ -200,15 +202,16 @@ def create_collector(
             if sys_uri:
                 sys_data = _fetch_json(sys_uri)
                 sys_cand_text = _extract_vendor_text(sys_data)
-                matched_cls = _match_vendor(sys_cand_text)
-                if not matched_cls and any(ph in sys_cand_text for ph in ("TO BE FILLED", "UNKNOWN", "DEFAULT STRING")):
+                sys_matched = _match_vendor(sys_cand_text)
+                if not sys_matched and any(ph in sys_cand_text for ph in ("TO BE FILLED", "UNKNOWN", "DEFAULT STRING")):
                     fru_data = _fetch_json(f"{sys_uri}/FruInfo")
                     if fru_data:
                         fru_text = _extract_vendor_text(fru_data)
-                        matched_cls = _match_vendor(fru_text)
-                        if matched_cls:
+                        sys_matched = _match_vendor(fru_text)
+                        if sys_matched:
                             sys_cand_text += f" {fru_text}"
-                if matched_cls:
+                if sys_matched:
+                    matched_cls = sys_matched
                     cand_text = sys_cand_text
 
     # Step 3: If still not matched and root was responsive, probe /Managers and /Chassis

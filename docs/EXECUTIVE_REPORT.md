@@ -2,15 +2,15 @@
 
 The executive brief is intended for sharing a concise environment assessment with stakeholders. It complements the detailed host and fleet reports.
 
-## Open or download
+## Generated artifacts
 
-After running or importing a scan, or assembling a fleet in Scan Library, use the report actions:
+When a fleet summary is generated (after a scan, import, or fleet assembly), the tool writes:
 
-- **Executive summary (PDF)** downloads a PDF of the current fleet evidence.
-- **View executive summary** opens the printable HTML version.
-- **Executive PDF — obfuscated** downloads a copy with generated host aliases, including aliases for failed targets.
+- `00_executive_summary.pdf` — condensed PDF brief of the current fleet evidence.
+- `00_executive_summary.html` — printable HTML version linked directly from the fleet summary report.
+- `00_OBFUSCATED_executive_summary.pdf` and `00_OBFUSCATED_executive_summary.html` — copies with generated host aliases (including aliases for failed targets) when obfuscated output is enabled.
 
-When a fleet summary is generated, `00_executive_summary.pdf` and `00_executive_summary.html` are written in the scan output folder. Generated obfuscated summaries use the `00_OBFUSCATED_executive_summary` prefix. These artifacts are included when the existing scan packaging flow archives the folder.
+All generated executive summary files are saved in the scan output folder and included when the scan packaging flow archives the folder.
 
 ## What the brief shows
 
@@ -32,7 +32,7 @@ Priorities use collected/enriched evidence and existing readiness evaluations. T
 
 Scanner and HTML report icons are enabled by default and bundled locally. The old emoji display controls have been retired, and imported presentation settings no longer suppress icons or strip Unicode from collected values. CSV and Excel remain data-first exports with original text preserved.
 
-The new executive brief always uses a restrained, text-first presentation. The PDF is generated locally with Python's standard library, without an external conversion service or runtime package. It wraps long text and adds pages as needed. Its built-in PDF fonts support WinAnsi text; other characters are displayed as escaped Unicode rather than silently discarded. Use **View executive summary → Print / Save as PDF** for full browser-font Unicode rendering.
+The new executive brief always uses a restrained, text-first presentation. The PDF is generated locally with Python's standard library, without an external conversion service or runtime package. It wraps long text and adds pages as needed. Its built-in PDF fonts support WinAnsi text; other characters are displayed as escaped Unicode rather than silently discarded. Open `00_executive_summary.html` and use **Print / Save as PDF** for full browser-font Unicode rendering.
 
 ## Visual design
 

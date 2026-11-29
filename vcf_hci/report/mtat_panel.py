@@ -2,10 +2,11 @@
 import csv
 import html
 from io import StringIO
-from typing import Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from vcf_hci.plugins.mtat.constants import WARNING
 from vcf_hci.plugins.mtat.csv_export import render_hosts, render_vms
+from vcf_hci.plugins.mtat.hardware_gate import DEFAULT_RAID1_MIRRORING
 from vcf_hci.plugins.mtat.models import Assessment
 from vcf_hci.plugins.mtat.reporting import render_matrix_csv, summarize_assessment
 
@@ -19,18 +20,40 @@ def _table(text: str) -> str:
     return '<div style="overflow:auto"><table><thead><tr>' + header + '</tr></thead><tbody>' + body + '</tbody></table></div>'
 
 
-def render_mtat_panel(assessments: Sequence[Assessment]) -> str:
+def render_mtat_panel(
+    assessments: Sequence[Assessment],
+    *,
+    redfish_hosts: Optional[Sequence[Mapping[str, Any]]] = None,
+    raid1_mirroring: bool = DEFAULT_RAID1_MIRRORING,
+    json_hcl: Optional[dict] = None,
+) -> str:
     parts = ['<section aria-label="MTAT assessment"><h2>MTAT assessment</h2>',
              '<p>Collected workload evidence. Real-time snapshots describe current usage; history uses retained samples. Missing evidence remains unknown.</p>']
     parts.append('<p>' + html.escape(WARNING) + '</p>')
     for assessment in assessments:
-        summary = summarize_assessment(assessment)
+        summary = summarize_assessment(
+            assessment,
+            redfish_hosts=redfish_hosts,
+            raid1_mirroring=raid1_mirroring,
+            json_hcl=json_hcl,
+        )
         parts.append('<h3>' + html.escape(assessment.range_name) + '</h3>')
         parts.append('<p>Source: ' + html.escape(assessment.source_kind + ' / ' + assessment.source_label) +
                      ' · Policy: ' + html.escape(assessment.policy) +
                      ' · Validation: ' + html.escape(assessment.validation_lane) + '</p>')
         for warning in assessment.warnings:
             parts.append('<p>' + html.escape(warning) + '</p>')
+        gate = summary.get('hardware_gate') or {}
+        if gate.get('evaluated'):
+            parts.append('<h4>Redfish hardware gating</h4>')
+            parts.append('<p><strong>Status: ' + html.escape(str(gate.get('status', 'Unknown'))) +
+                         '</strong> (' + html.escape(str(gate.get('matched_hosts', 0))) + ' host(s) correlated with Redfish)</p>')
+            if gate.get('blocked_reasons'):
+                parts.append('<ul>' + ''.join('<li><strong>BLOCKED:</strong> ' + html.escape(str(r)) + '</li>'
+                                              for r in gate['blocked_reasons']) + '</ul>')
+            if gate.get('advisories'):
+                parts.append('<ul>' + ''.join('<li><strong>Advisory:</strong> ' + html.escape(str(a)) + '</li>'
+                                              for a in gate['advisories']) + '</ul>')
         parts.append('<h4>Workload graphs</h4><p>Range aggregates, not a sample timeline. Percentages use the same evidence and calculations as the assessment page.</p>')
         for item in summary['checklist']:
             value = float(item['value_pct'])
@@ -40,10 +63,13 @@ def render_mtat_panel(assessments: Sequence[Assessment]) -> str:
                          html.escape(item['metric'] + ': ' + item['value_label'], quote=True) +
                          '"><div class="mtat-bar" style="width:%.2f%%"></div></div><p>' % max(0, min(100, value)) +
                          html.escape(item['status'] + ' · Target ' + item['target'] + ' ' + item['note']) + '</p></div>')
-        parts.append('<h4>Sizing and savings</h4><p>Projections for all three tiering ratios; review evidence gaps before using them for deployment.</p>')
+        mirror_label = 'RAID-1 mirroring ON (2x raw NVMe)' if summary['sizing'].get('raid1_mirroring', True) else 'RAID-1 mirroring OFF (1x raw NVMe)'
+        parts.append('<h4>Sizing and savings</h4><p>Projections for all three tiering ratios (' +
+                     html.escape(mirror_label) + '; 4 TiB / 4398.05 GB per-host NVMe tier cap); review evidence gaps before using them for deployment.</p>')
         parts.append('<div class="mtat-sizing-grid">')
         for ratio in summary['sizing']['ratios'].values():
-            fields = [('Recommended NVMe (GB)', 'recommended_nvme_gb'),
+            fields = [('Recommended NVMe tier (GB)', 'recommended_nvme_gb'),
+                      ('Raw NVMe required (GB)', 'raw_nvme_required_gb'),
                       ('Effective capacity (GB)', 'effective_tiered_capacity_gb'),
                       ('Reclaimable DRAM (GB)', 'reclaimable_dram_gb'),
                       ('DRAM savings (%)', 'dram_savings_pct'),

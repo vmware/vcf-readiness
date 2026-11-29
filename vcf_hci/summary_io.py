@@ -7,6 +7,7 @@ directories of vcf_summary_*.json files, and zip archives.
 """
 
 import gzip
+import io
 import json
 import os
 import zipfile
@@ -17,6 +18,90 @@ from vcf_hci.constants import (
     FLEET_JSON_CHUNK_MAX_BYTES,
     FLEET_JSON_GZIP_MIN_BYTES,
 )
+
+MAX_ZIP_ENTRIES = 10_000
+MAX_ZIP_MEMBER_BYTES = 100 * 1024 * 1024
+MAX_ZIP_TOTAL_BYTES = 256 * 1024 * 1024
+MAX_GZIP_BYTES = 100 * 1024 * 1024
+_STREAM_CHUNK_BYTES = 65_536
+
+
+class ArchiveLimitError(ValueError):
+    """Raised when a ZIP or Gzip archive exceeds entry or decompressed byte limits."""
+
+
+def _read_stream_bounded(stream: Any, max_bytes: int, label: str) -> bytes:
+    """Read from a binary stream in chunks, failing immediately if max_bytes is exceeded."""
+    chunks: List[bytes] = []
+    total = 0
+    while True:
+        chunk = stream.read(_STREAM_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ArchiveLimitError(
+                f"{label} exceeds maximum decompressed size of {max_bytes} bytes"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _gunzip_bytes_bounded(
+    data: bytes,
+    max_bytes: Optional[int] = None,
+    label: str = "gzip stream",
+) -> bytes:
+    limit = MAX_GZIP_BYTES if max_bytes is None else max_bytes
+    with gzip.GzipFile(fileobj=io.BytesIO(data), mode="rb") as gz:
+        return _read_stream_bounded(gz, limit, label)
+
+
+def _read_gzip_file_bounded(path: str, max_bytes: Optional[int] = None) -> bytes:
+    limit = MAX_GZIP_BYTES if max_bytes is None else max_bytes
+    with gzip.open(path, "rb") as gz:
+        return _read_stream_bounded(gz, limit, os.path.basename(path) or "gzip file")
+
+
+def _read_zip_member_bounded(
+    zf: zipfile.ZipFile,
+    name: str,
+    budget: List[int],
+    *,
+    max_member_bytes: Optional[int] = None,
+    max_total_bytes: Optional[int] = None,
+) -> bytes:
+    """Read a ZIP member via streaming chunks while enforcing per-member and total caps."""
+    member_cap = MAX_ZIP_MEMBER_BYTES if max_member_bytes is None else max_member_bytes
+    total_cap = MAX_ZIP_TOTAL_BYTES if max_total_bytes is None else max_total_bytes
+    info = zf.getinfo(name)
+    if info.file_size > member_cap:
+        raise ArchiveLimitError(
+            f"ZIP member '{name}' exceeds maximum size of {member_cap} bytes"
+        )
+    if budget[0] + info.file_size > total_cap:
+        raise ArchiveLimitError(
+            f"ZIP archive total decompressed size exceeds {total_cap} bytes"
+        )
+    chunks: List[bytes] = []
+    member_total = 0
+    with zf.open(info, "r") as stream:
+        while True:
+            chunk = stream.read(_STREAM_CHUNK_BYTES)
+            if not chunk:
+                break
+            member_total += len(chunk)
+            if member_total > member_cap:
+                raise ArchiveLimitError(
+                    f"ZIP member '{name}' exceeds maximum size of {member_cap} bytes"
+                )
+            budget[0] += len(chunk)
+            if budget[0] > total_cap:
+                raise ArchiveLimitError(
+                    f"ZIP archive total decompressed size exceeds {total_cap} bytes"
+                )
+            chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def write_fleet_summary(
@@ -227,6 +312,8 @@ def load_summary(
                             if hip not in seen_hosts:
                                 seen_hosts.add(hip)
                                 results.append(h)
+                    except ArchiveLimitError:
+                        raise
                     except Exception:
                         pass
         return results
@@ -235,6 +322,11 @@ def load_summary(
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path, "r") as zf:
             namelist = zf.namelist()
+            if len(namelist) > MAX_ZIP_ENTRIES:
+                raise ArchiveLimitError(
+                    f"ZIP archive exceeds maximum entry count of {MAX_ZIP_ENTRIES}"
+                )
+            budget = [0]
             # Check for fleet_summary.json manifest or gzip
             fleet_json_entry = None
             for name in namelist:
@@ -244,9 +336,11 @@ def load_summary(
 
             if fleet_json_entry:
                 base_zip_dir = os.path.dirname(fleet_json_entry)
-                raw = zf.read(fleet_json_entry).decode("utf-8")
+                raw = _read_zip_member_bounded(zf, fleet_json_entry, budget).decode("utf-8")
                 parsed = json.loads(raw)
-                return _extract_results_from_zip_obj(parsed, zf, base_zip_dir, _depth=_depth + 1)
+                return _extract_results_from_zip_obj(
+                    parsed, zf, base_zip_dir, _depth=_depth + 1, _budget=budget
+                )
 
             fleet_gz_entry = None
             for name in namelist:
@@ -255,9 +349,12 @@ def load_summary(
                     break
 
             if fleet_gz_entry:
-                content = gzip.decompress(zf.read(fleet_gz_entry))
+                raw_gz = _read_zip_member_bounded(zf, fleet_gz_entry, budget)
+                content = _gunzip_bytes_bounded(raw_gz, label=fleet_gz_entry)
                 parsed = json.loads(content.decode("utf-8"))
-                return _extract_results_from_zip_obj(parsed, zf, os.path.dirname(fleet_gz_entry), _depth=_depth + 1)
+                return _extract_results_from_zip_obj(
+                    parsed, zf, os.path.dirname(fleet_gz_entry), _depth=_depth + 1, _budget=budget
+                )
 
             results = []
             seen_hosts = set()
@@ -270,9 +367,9 @@ def load_summary(
                     continue
                 if name.endswith(".json") or name.endswith(".json.gz"):
                     try:
-                        content = zf.read(name)
+                        content = _read_zip_member_bounded(zf, name, budget)
                         if name.endswith(".gz"):
-                            content = gzip.decompress(content)
+                            content = _gunzip_bytes_bounded(content, label=name)
                         parsed = json.loads(content.decode("utf-8"))
                         extracted = _extract_results_from_obj(parsed, "", _visited=_visited, _depth=_depth + 1)
                         for h in extracted:
@@ -280,14 +377,15 @@ def load_summary(
                             if hip not in seen_hosts:
                                 seen_hosts.add(hip)
                                 results.append(h)
+                    except ArchiveLimitError:
+                        raise
                     except Exception:
                         pass
             return results
 
     # 3. .json.gz file
     if path.endswith(".gz"):
-        with gzip.open(path, "rb") as gz:
-            content = gz.read()
+        content = _read_gzip_file_bounded(path)
         parsed = json.loads(content.decode("utf-8"))
         return _extract_results_from_obj(parsed, os.path.dirname(path), _visited=_visited, _depth=_depth + 1)
 
@@ -303,9 +401,11 @@ def _extract_results_from_zip_obj(
     zf: zipfile.ZipFile,
     base_zip_dir: str,
     _depth: int = 0,
+    _budget: Optional[List[int]] = None,
 ) -> List[Dict[str, Any]]:
     if _depth > 5:
         return []
+    budget = _budget if _budget is not None else [0]
 
     if isinstance(obj, list):
         return obj
@@ -315,9 +415,14 @@ def _extract_results_from_zip_obj(
             gz_name = _is_safe_zip_entry(base_zip_dir, obj["gzip"])
             if gz_name and gz_name in zf.namelist():
                 try:
-                    content = gzip.decompress(zf.read(gz_name))
+                    raw_gz = _read_zip_member_bounded(zf, gz_name, budget)
+                    content = _gunzip_bytes_bounded(raw_gz, label=gz_name)
                     parsed = json.loads(content.decode("utf-8"))
-                    return _extract_results_from_zip_obj(parsed, zf, base_zip_dir, _depth=_depth + 1)
+                    return _extract_results_from_zip_obj(
+                        parsed, zf, base_zip_dir, _depth=_depth + 1, _budget=budget
+                    )
+                except ArchiveLimitError:
+                    raise
                 except Exception:
                     return []
 
@@ -328,9 +433,16 @@ def _extract_results_from_zip_obj(
                     part_name = _is_safe_zip_entry(base_zip_dir, part_fname)
                     if part_name and part_name in zf.namelist():
                         try:
-                            content = gzip.decompress(zf.read(part_name))
+                            raw_part = _read_zip_member_bounded(zf, part_name, budget)
+                            content = _gunzip_bytes_bounded(raw_part, label=part_name)
                             part_parsed = json.loads(content.decode("utf-8"))
-                            results.extend(_extract_results_from_zip_obj(part_parsed, zf, base_zip_dir, _depth=_depth + 1))
+                            results.extend(
+                                _extract_results_from_zip_obj(
+                                    part_parsed, zf, base_zip_dir, _depth=_depth + 1, _budget=budget
+                                )
+                            )
+                        except ArchiveLimitError:
+                            raise
                         except Exception:
                             pass
             return results

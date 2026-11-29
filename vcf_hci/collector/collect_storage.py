@@ -895,16 +895,90 @@ class _StorageMixin(_CollectorBase):
 
         return results
 
-    def collect_storage_subsystem(self, pcie_cache: Optional[list] = None) -> list:
-        storage_data = []
+    _BOOT_CTRL_KEYWORDS = (
+        "BOSS", "NS204I", "AHCI.SLOT", "88NR2241", "MRVL", "MARVELL", "HA-RAID",
+        "B545I", "B545", "M.2 RAID", "M.2 BOOT", "M.2 ADAPTER", "M.2 ENABLEMENT",
+        "SATADOM", "IDSDM", "SAS3808N",
+    )
 
-        # Collect controller URIs in priority order: /Storage first, then
-        # /SimpleStorage, then /SmartStorage. Using an insertion-ordered dict
-        # (not a set) so Storage URIs are always processed before SimpleStorage
-        # URIs when both expose the same physical controller.  The seen_ctrl_ids
-        # dedup that follows ensures we take whichever representation we see
-        # first — which will be the richer /Storage one.
-        ordered_uris: dict = {}   # uri -> endpoint label, preserves order
+    _NON_TRIMODE_KEYWORDS = (
+        "AHCI", "SATA", "INTEL", "VMD", "VROC", "CPU", "DIRECT", "CHIPSET",
+        "ASMEDIA", "AMD", "ASROCK", "ASUS", "GLOTRENDS", "PU41", "BIFURCATION",
+        "EXTENDER", "EXPANDER", "RETIMER", "SWITCH", "BRIDGE", "UNMANAGED",
+        "HBA3", "HBA 3", "HBA330", "HBA350", "HBA355",
+    )
+
+    _NON_RAID_VOL_TYPES = {
+        "RAWDEVICE", "RAW", "PASSTHROUGH", "PASS-THROUGH",
+        "NONRAID", "NON-RAID", "NONREDUNDANTRAW", "DIRECT",
+    }
+
+    _PASSTHROUGH_CTRL_KEYWORDS = (
+        "EXTENDER", "EXPANDER", "RETIMER", "SWITCH", "BRIDGE",
+        "DIRECT", "AHCI", "HBA", "NONRAID", "UNMANAGED",
+    )
+
+    def _cache_expanded_drives(self, container: dict) -> None:
+        """Cache any pre-expanded drive objects embedded in a controller dict."""
+        for drv_key in ("Drives", "PhysicalDrives", "DiskDrives"):
+            drvs = container.get(drv_key)
+            if isinstance(drvs, list):
+                for d in drvs:
+                    d_uri = (d.get("@odata.id") or d.get("href")) if isinstance(d, dict) else None
+                    if d_uri and len(d) > 2:
+                        self._populate_request_cache(d_uri, d)
+        for lnk_drv_key in ("PhysicalDrives", "DiskDrives", "Drives"):
+            lnk_drvs = get_nested(container, "Links", lnk_drv_key) or get_nested(container, "links", lnk_drv_key)
+            if isinstance(lnk_drvs, list):
+                for d in lnk_drvs:
+                    d_uri = (d.get("@odata.id") or d.get("href")) if isinstance(d, dict) else None
+                    if d_uri and len(d) > 2:
+                        self._populate_request_cache(d_uri, d)
+
+    def _fetch_storage_collection(self, ep: str, unsupported_endpoints: set) -> dict:
+        """Fetch a storage collection endpoint, attempting $expand where supported."""
+        coll = None
+        fetch_expand_fn = getattr(self, "_fetch_expanded_collection", None)
+        if (
+            callable(fetch_expand_fn)
+            and getattr(self, "expand_supported", False)
+            and "/Storage" in ep
+            and ep not in unsupported_endpoints
+        ):
+            coll = fetch_expand_fn(ep, levels=1)
+        elif (
+            getattr(self, "expand_supported", False)
+            and "/Storage" in ep
+            and ep not in unsupported_endpoints
+        ):
+            syntax = getattr(self, "expand_syntax", None) or "."
+            expand_ep = f"{ep}?$expand={syntax}($levels=1)"
+            try:
+                coll = self._get(expand_ep, critical=False)
+            except TypeError:
+                coll = self._get(expand_ep)
+            if not coll or not isinstance(coll, dict) or coll.get("error"):
+                alt_syntax = "*" if syntax == "." else "."
+                expand_ep_alt = f"{ep}?$expand={alt_syntax}($levels=1)"
+                try:
+                    coll = self._get(expand_ep_alt, critical=False)
+                except TypeError:
+                    coll = self._get(expand_ep_alt)
+            if not coll or not isinstance(coll, dict) or coll.get("error"):
+                unsupported_endpoints.add(ep)
+                coll = None
+        if coll is None:
+            coll = self._get(ep) or {}
+        return coll
+
+    def _discover_storage_controller_uris(self) -> Tuple[dict, Optional[list]]:
+        """Discover storage controller URIs in priority order (/Storage -> OEM -> fallbacks).
+
+        Returns ``(ordered_uris, blocked_result)``. When ``blocked_result`` is not
+        None, storage access is blocked by an OEM license gate and should be
+        returned immediately by ``collect_storage_subsystem``.
+        """
+        ordered_uris: dict = {}
 
         if getattr(self, "vendor", "") in ("supermicro", "quanta"):
             self.expand_supported = False
@@ -921,46 +995,12 @@ class _StorageMixin(_CollectorBase):
         for ep in primary_eps:
             if not self.sys_uri:
                 continue
-            # If controllers were already discovered from /Storage, do not query
-            # fallback /SimpleStorage endpoints (which return 0-capacity or degraded stubs),
-            # unless all URIs discovered so far are unreachable / phantom stubs.
             if "/SimpleStorage" in ep and ordered_uris:
                 if any(self._get(u) is not None for u in ordered_uris):
                     continue
                 ordered_uris.clear()
-            coll = None
-            fetch_expand_fn = getattr(self, "_fetch_expanded_collection", None)
-            if (
-                callable(fetch_expand_fn)
-                and getattr(self, "expand_supported", False)
-                and "/Storage" in ep
-                and ep not in unsupported_endpoints
-            ):
-                coll = fetch_expand_fn(ep, levels=1)
-            elif (
-                getattr(self, "expand_supported", False)
-                and "/Storage" in ep
-                and ep not in unsupported_endpoints
-            ):
-                syntax = getattr(self, "expand_syntax", None) or "."
-                expand_ep = f"{ep}?$expand={syntax}($levels=1)"
-                try:
-                    coll = self._get(expand_ep, critical=False)
-                except TypeError:
-                    coll = self._get(expand_ep)
-                if not coll or not isinstance(coll, dict) or coll.get("error"):
-                    alt_syntax = "*" if syntax == "." else "."
-                    expand_ep_alt = f"{ep}?$expand={alt_syntax}($levels=1)"
-                    try:
-                        coll = self._get(expand_ep_alt, critical=False)
-                    except TypeError:
-                        coll = self._get(expand_ep_alt)
-                if not coll or not isinstance(coll, dict) or coll.get("error"):
-                    unsupported_endpoints.add(ep)
-                    coll = None
 
-            if coll is None:
-                coll = self._get(ep) or {}
+            coll = self._fetch_storage_collection(ep, unsupported_endpoints)
 
             # Supermicro DCMS license gate
             lic_msg = self._is_license_blocked(coll)
@@ -969,41 +1009,28 @@ class _StorageMixin(_CollectorBase):
                 has_pending_simple = any("/SimpleStorage" in p for p in primary_eps[idx + 1 :])
                 if ordered_uris or has_pending_simple:
                     continue
-                # If /Storage is license-blocked, check if /SimpleStorage is available before giving up
                 simple_test = self._get(f"{self.sys_uri}/SimpleStorage") or {}
-                if not self._is_license_blocked(simple_test) and (self._get_members(simple_test) or simple_test.get("Members@odata.count", 0) > 0):
+                if not self._is_license_blocked(simple_test) and (
+                    self._get_members(simple_test) or simple_test.get("Members@odata.count", 0) > 0
+                ):
                     continue
-                storage_data.append({
+                return ordered_uris, [{
                     "id": "license-blocked",
                     "name": f"⚠️ Storage API Unavailable — {lic_msg}",
                     "has_logical_volumes": False,
                     "drives": [],
-                })
-                return storage_data
+                }]
 
-            # If coll contains expanded members or controllers, cache them for fast lookup
             members = self._get_members(coll)
             for m in members:
                 uri = (m.get("@odata.id") or m.get("href")) if isinstance(m, dict) else (m if isinstance(m, str) else None)
                 if uri and uri not in ordered_uris:
                     ordered_uris[uri] = ep
-                # Cache pre-expanded controller objects
-                if isinstance(m, dict) and uri and len(m) > 2 and any(k in m for k in ("Id", "Name", "StorageControllers", "Drives", "PhysicalDrives", "DiskDrives")):
+                if isinstance(m, dict) and uri and len(m) > 2 and any(
+                    k in m for k in ("Id", "Name", "StorageControllers", "Drives", "PhysicalDrives", "DiskDrives")
+                ):
                     self._populate_request_cache(uri, m)
-                    for drv_key in ("Drives", "PhysicalDrives", "DiskDrives"):
-                        drvs = m.get(drv_key)
-                        if isinstance(drvs, list):
-                            for d in drvs:
-                                d_uri = (d.get("@odata.id") or d.get("href")) if isinstance(d, dict) else None
-                                if d_uri and len(d) > 2:
-                                    self._populate_request_cache(d_uri, d)
-                    for lnk_drv_key in ("PhysicalDrives", "DiskDrives", "Drives"):
-                        lnk_drvs = get_nested(m, "Links", lnk_drv_key) or get_nested(m, "links", lnk_drv_key)
-                        if isinstance(lnk_drvs, list):
-                            for d in lnk_drvs:
-                                d_uri = (d.get("@odata.id") or d.get("href")) if isinstance(d, dict) else None
-                                if d_uri and len(d) > 2:
-                                    self._populate_request_cache(d_uri, d)
+                    self._cache_expanded_drives(m)
 
             # Discover HPE SmartStorage links and inline controller arrays
             for oem_ctrl_key in ("ArrayControllers", "HostBusAdapters"):
@@ -1024,30 +1051,18 @@ class _StorageMixin(_CollectorBase):
                         if c_uri not in ordered_uris:
                             ordered_uris[c_uri] = ep
                         self._populate_request_cache(c_uri, inline_c)
-                        for drv_key in ("Drives", "PhysicalDrives", "DiskDrives"):
-                            drvs = inline_c.get(drv_key) or get_nested(inline_c, "Links", drv_key) or get_nested(inline_c, "links", drv_key)
-                            if isinstance(drvs, list):
-                                for d in drvs:
-                                    d_uri = (d.get("@odata.id") or d.get("href")) if isinstance(d, dict) else None
-                                    if d_uri and len(d) > 2:
-                                        self._populate_request_cache(d_uri, d)
+                        self._cache_expanded_drives(inline_c)
 
             # Direct controller endpoint (e.g. Cisco Storage/MRAID) without collection Members
-            if not members and isinstance(coll, dict) and any(k in coll for k in ("StorageControllers", "Drives", "Controllers", "PhysicalDrives", "DiskDrives")):
+            if not members and isinstance(coll, dict) and any(
+                k in coll for k in ("StorageControllers", "Drives", "Controllers", "PhysicalDrives", "DiskDrives")
+            ):
                 direct_uri = coll.get("@odata.id") or coll.get("href") or ep
                 if direct_uri and direct_uri not in ordered_uris:
                     ordered_uris[direct_uri] = ep
                     self._populate_request_cache(direct_uri, coll)
-                    for drv_key in ("Drives", "PhysicalDrives", "DiskDrives"):
-                        drvs = coll.get(drv_key)
-                        if isinstance(drvs, list):
-                            for d in drvs:
-                                d_uri = (d.get("@odata.id") or d.get("href")) if isinstance(d, dict) else None
-                                if d_uri and len(d) > 2:
-                                    self._populate_request_cache(d_uri, d)
+                    self._cache_expanded_drives(coll)
 
-        # Fall back to /SimpleStorage or /SmartStorage/ArrayControllers if no controllers found yet
-        # or if all discovered URIs are unreachable / phantom endpoints
         if ordered_uris and all(self._get(u) is None for u in ordered_uris):
             ordered_uris.clear()
 
@@ -1064,21 +1079,21 @@ class _StorageMixin(_CollectorBase):
                 coll = self._get(ep) or {}
                 lic_msg = self._is_license_blocked(coll)
                 if lic_msg:
-                    storage_data.append({
+                    return ordered_uris, [{
                         "id": "license-blocked",
                         "name": f"⚠️ Storage API Unavailable — {lic_msg}",
                         "has_logical_volumes": False,
                         "drives": [],
-                    })
-                    return storage_data
+                    }]
                 for m in self._get_members(coll):
                     uri = (m.get("@odata.id") or m.get("href")) if isinstance(m, dict) else (m if isinstance(m, str) else None)
                     if uri and uri not in ordered_uris:
                         ordered_uris[uri] = ep
-                    if isinstance(m, dict) and uri and len(m) > 2 and any(k in m for k in ("Id", "Name", "StorageControllers", "Drives", "PhysicalDrives", "DiskDrives", "Devices")):
+                    if isinstance(m, dict) and uri and len(m) > 2 and any(
+                        k in m for k in ("Id", "Name", "StorageControllers", "Drives", "PhysicalDrives", "DiskDrives", "Devices")
+                    ):
                         self._populate_request_cache(uri, m)
 
-                # Check inline/links ArrayControllers under SmartStorage root
                 for oem_ctrl_key in ("ArrayControllers", "HostBusAdapters"):
                     ctrl_ref = (
                         (coll.get(oem_ctrl_key) if isinstance(coll, dict) else None)
@@ -1089,137 +1104,606 @@ class _StorageMixin(_CollectorBase):
                         ctrl_link_uri = ctrl_ref.get("@odata.id") or ctrl_ref.get("href")
                         if ctrl_link_uri:
                             for ac_m in self._get_members(ctrl_link_uri):
-                                ac_uri = (ac_m.get("@odata.id") or ac_m.get("href")) if isinstance(ac_m, dict) else (ac_m if isinstance(ac_m, str) else None)
+                                ac_uri = (
+                                    (ac_m.get("@odata.id") or ac_m.get("href"))
+                                    if isinstance(ac_m, dict)
+                                    else (ac_m if isinstance(ac_m, str) else None)
+                                )
                                 if ac_uri and ac_uri not in ordered_uris:
                                     ordered_uris[ac_uri] = ep
+
+        return ordered_uris, None
+
+    def _extract_controller_refs(self, ctrl: dict) -> Tuple[list, list, bool, list]:
+        """Extract volume refs, HPE LogicalDrives refs, has_lv hint, and deduped drive items."""
+        vols_ref = ctrl.get("Volumes") or {}
+        if isinstance(vols_ref, dict):
+            _v_uri = vols_ref.get("@odata.id") or vols_ref.get("href")
+            vols = self._get_members(_v_uri) if _v_uri else vols_ref.get("Members", [])
+        else:
+            vols = vols_ref if isinstance(vols_ref, list) else []
+        if not isinstance(vols, list):
+            vols = []
+
+        hpe_ld_ref = (
+            ctrl.get("LogicalDrives")
+            or get_nested(ctrl, "Links", "LogicalDrives")
+            or get_nested(ctrl, "links", "LogicalDrives")
+            or get_nested(ctrl, "links", "logicaldrives")
+            or {}
+        )
+        if isinstance(hpe_ld_ref, dict):
+            _ld_uri = hpe_ld_ref.get("@odata.id") or hpe_ld_ref.get("href")
+            hpe_ld = self._get_members(_ld_uri) if _ld_uri else (hpe_ld_ref.get("Members") or hpe_ld_ref.get("members", []))
+        else:
+            hpe_ld = hpe_ld_ref if isinstance(hpe_ld_ref, list) else []
+        if not isinstance(hpe_ld, list):
+            hpe_ld = []
+        has_lv = len(vols) > 0 or len(hpe_ld) > 0
+
+        raw_drives = ctrl.get("Drives", [])
+        if isinstance(raw_drives, dict) and (raw_drives.get("@odata.id") or raw_drives.get("href")):
+            raw_drives = self._get_members(raw_drives.get("@odata.id") or raw_drives.get("href"))
+        elif isinstance(raw_drives, list) and raw_drives:
+            deduped_raw = []
+            seen_raw_refs = set()
+            for rd in raw_drives:
+                if isinstance(rd, dict):
+                    ref = rd.get("@odata.id") or rd.get("href")
+                    if ref:
+                        if ref in seen_raw_refs:
+                            continue
+                        seen_raw_refs.add(ref)
+                deduped_raw.append(rd)
+            raw_drives = self._expand_odata_stubs(deduped_raw)
+        if not raw_drives:
+            _pd_ref = (
+                ctrl.get("PhysicalDrives")
+                or ctrl.get("DiskDrives")
+                or (ctrl.get("Links") or {}).get("PhysicalDrives")
+                or (ctrl.get("Links") or {}).get("DiskDrives")
+                or (ctrl.get("Links") or {}).get("Drives")
+                or (ctrl.get("links") or {}).get("PhysicalDrives")
+                or (ctrl.get("links") or {}).get("DiskDrives")
+                or (ctrl.get("links") or {}).get("Drives")
+                or (ctrl.get("links") or {}).get("physicaldrives")
+                or (ctrl.get("links") or {}).get("diskdrives")
+                or {}
+            )
+            if isinstance(_pd_ref, dict):
+                _pd_uri = _pd_ref.get("@odata.id") or _pd_ref.get("href")
+                if _pd_uri:
+                    if hasattr(self, "_request_cache") and _pd_uri in self._request_cache:
+                        pd_cached = self._request_cache[_pd_uri]
+                        raw_drives = pd_cached if isinstance(pd_cached, list) else (
+                            (pd_cached.get("Members") or pd_cached.get("members") or []) if isinstance(pd_cached, dict) else []
+                        )
+                    else:
+                        raw_drives = self._get_members(_pd_uri)
+                else:
+                    raw_drives = _pd_ref.get("Members") or _pd_ref.get("members") or []
+            elif isinstance(_pd_ref, list) and _pd_ref:
+                raw_drives = _pd_ref
+        drives = raw_drives or ctrl.get("Devices", [])
+        if isinstance(drives, list) and drives:
+            drives = self._expand_odata_stubs(drives)
+
+        drive_items = []
+        seen_dr_items = set()
+        for dr in (drives or []):
+            if isinstance(dr, dict):
+                dr_ref = dr.get("@odata.id") or dr.get("href") or dr.get("Id")
+                if dr_ref:
+                    if dr_ref in seen_dr_items:
+                        continue
+                    seen_dr_items.add(dr_ref)
+                drive_items.append(dr)
+
+        return vols, hpe_ld, has_lv, drive_items
+
+    def _resolve_controller_identity(
+        self, ctrl: dict, ctrl_id: str, ctrl_name: str
+    ) -> Tuple[str, str, str, list, dict]:
+        """Resolve controller firmware, model, normalized name, sub-controllers, and PCIe/tri-mode flags."""
+        ctrl_fw = self._extract_fw_version(ctrl.get("FirmwareVersion"))
+        ctrl_model = str(ctrl.get("Model") or "").strip()
+        sc_candidates = []
+        if isinstance(ctrl.get("Controllers"), list):
+            sc_candidates.extend(self._expand_odata_stubs(ctrl.get("Controllers")))
+        if isinstance(ctrl.get("StorageControllers"), list):
+            sc_candidates.extend(self._expand_odata_stubs(ctrl.get("StorageControllers")))
+
+        _distinct_sc_names = {
+            str(sc.get("Name") or "").strip()
+            for sc in sc_candidates
+            if isinstance(sc, dict) and sc.get("Name")
+        }
+        _has_multi_sc = len(_distinct_sc_names) > 1
+
+        for sc in sc_candidates:
+            if isinstance(sc, dict):
+                _smc_sc = ((sc.get("Oem") or {}).get("Supermicro") or {})
+                if not isinstance(_smc_sc, dict):
+                    _smc_sc = {}
+                if not ctrl_fw and not _has_multi_sc:
+                    ctrl_fw = self._extract_fw_version(
+                        sc.get("FirmwareVersion")
+                        or sc.get("FirmwarePackageVersion")
+                        or _smc_sc.get("Firmware Version")
+                        or _smc_sc.get("FirmwareVersion")
+                    )
+                if not ctrl_model and not _has_multi_sc:
+                    ctrl_model = str(
+                        sc.get("Model")
+                        or sc.get("PartNumber")
+                        or _smc_sc.get("Controller")
+                        or _smc_sc.get("PN")
+                        or ""
+                    ).strip()
+                sc_name = str(sc.get("Name") or "").strip()
+                if sc_name and not is_generic_ctrl_name(sc_name) and not _has_multi_sc:
+                    if not ctrl_name or is_generic_ctrl_name(ctrl_name) or ctrl_name == ctrl_id:
+                        ctrl_name = sc_name
+            if ctrl_fw and ctrl_model:
+                break
+
+        if _has_multi_sc:
+            if not ctrl_name or ctrl_name == ctrl_id or is_generic_ctrl_name(ctrl_name):
+                ctrl_name = f"Storage Subsystem ({ctrl_id})"
+        elif ctrl_model and (is_generic_ctrl_name(ctrl_name) or ctrl_name == ctrl_id):
+            ctrl_name = ctrl_model
+
+        ctrl_pcie = self._parse_ctrl_pcie(ctrl)
+        ctrl_name_up_local = ctrl_name.upper()
+        ctrl_id_up_local = ctrl_id.upper()
+        ctrl_model_up_local = str(ctrl.get("Model") or ctrl_model).upper()
+        ctrl_full_str = f"{ctrl_name_up_local} {ctrl_id_up_local} {ctrl_model_up_local}"
+
+        _is_vmd = ctrl_pcie.get("is_vmd", False) or any(k in ctrl_full_str for k in ("VMD", "VROC"))
+        ctrl_pcie["is_vmd"] = _is_vmd
+
+        _is_sw_raid = (
+            ctrl_pcie.get("is_software_raid", False)
+            or any(p in ctrl_full_str for p in self._SOFTWARE_RAID_NAMES)
+            or _is_vmd
+        )
+        if _is_sw_raid:
+            ctrl_pcie["is_software_raid"] = True
+            ctrl_pcie["is_trimode"] = False
+
+        _is_known_non_trimode = any(
+            p in ctrl_name_up_local or p in ctrl_id_up_local
+            for p in self._NON_TRIMODE_KEYWORDS
+        ) or _is_sw_raid
+        if not ctrl_pcie["is_trimode"] and not _is_sw_raid:
+            ctrl_pcie["is_trimode"] = (
+                any(p.upper() in ctrl_name_up_local or p.upper() in ctrl_full_str for p in self._TRIMODE_NAMES)
+                and not _is_known_non_trimode
+            )
+        elif _is_known_non_trimode and not any(p.upper() in ctrl_name_up_local for p in self._TRIMODE_NAMES):
+            ctrl_pcie["is_trimode"] = False
+
+        return ctrl_fw, ctrl_model, ctrl_name, sc_candidates, ctrl_pcie
+
+    def _discover_controller_enclosures(self, ctrl: dict, ctrl_id: str, ctrl_name: str) -> list:
+        """Discover and parse enclosures linked from a storage controller."""
+        seen_enc_uris: set = set()
+        enclosures: list = []
+
+        for enc_ref in (get_nested(ctrl, "Links", "Enclosures", default=[]) or []):
+            enc_uri = enc_ref.get("@odata.id") if isinstance(enc_ref, dict) else None
+            if not enc_uri or enc_uri in seen_enc_uris:
+                continue
+            seen_enc_uris.add(enc_uri)
+            enc = self._get(enc_uri) or {}
+            if enc.get("Id") or enc.get("Name"):
+                enclosures.append(self._parse_enclosure(enc, ctrl_id, ctrl_name))
+
+        hpe_enc_coll_uri = (
+            get_nested(ctrl, "Links", "StorageEnclosures", "@odata.id")
+            or get_nested(ctrl, "Links", "StorageEnclosures", "href")
+            or get_nested(ctrl, "links", "StorageEnclosures", "@odata.id")
+            or get_nested(ctrl, "links", "StorageEnclosures", "href")
+            or get_nested(ctrl, "links", "storageenclosures", "href")
+        )
+        if hpe_enc_coll_uri:
+            for enc_ref in self._get_members(hpe_enc_coll_uri):
+                enc_uri = (
+                    (enc_ref.get("@odata.id") or enc_ref.get("href"))
+                    if isinstance(enc_ref, dict)
+                    else (enc_ref if isinstance(enc_ref, str) else None)
+                )
+                if not enc_uri or enc_uri in seen_enc_uris:
+                    continue
+                seen_enc_uris.add(enc_uri)
+                enc = self._get(enc_uri) or {}
+                if enc.get("Id") or enc.get("Name"):
+                    enclosures.append(self._parse_enclosure(enc, ctrl_id, ctrl_name))
+
+        return enclosures
+
+    def _collect_controller_volumes(
+        self, ctrl: dict, ctrl_id: str, ctrl_name: str, vols: list, hpe_ld: list
+    ) -> Tuple[list, set, set, bool]:
+        """Fetch and normalize volume / logical-drive details for a controller."""
+        volumes_list = []
+        vol_drive_uris: set = set()
+        vol_drive_ids: set = set()
+        vol_members = vols if vols else hpe_ld
+        if not vol_members and get_nested(ctrl, "Volumes", "@odata.id"):
+            vol_members = self._get_members(ctrl["Volumes"]["@odata.id"])
+
+        if vol_members:
+            for v_item in (vol_members if isinstance(vol_members, list) else []):
+                v_uri = v_item.get("@odata.id") if isinstance(v_item, dict) else (v_item if isinstance(v_item, str) else None)
+                if not v_uri:
+                    continue
+                v_obj = self._get(v_uri) or {}
+                if not v_obj or v_obj.get("error"):
+                    continue
+                for dr_ref in ((v_obj.get("Links") or {}).get("Drives") or []):
+                    if isinstance(dr_ref, dict):
+                        d_uri = dr_ref.get("@odata.id") or dr_ref.get("href")
+                        if d_uri:
+                            vol_drive_uris.add(d_uri)
+                            vol_drive_ids.add(d_uri.rstrip("/").split("/")[-1])
+                _smc_vol = ((v_obj.get("Oem") or {}).get("Supermicro") or {})
+                if not isinstance(_smc_vol, dict):
+                    _smc_vol = {}
+                v_name = str(
+                    v_obj.get("LogicalDriveName")
+                    or _smc_vol.get("VDName")
+                    or v_obj.get("Name")
+                    or v_obj.get("Id")
+                    or "Volume"
+                ).strip()
+                v_type = str(
+                    v_obj.get("VolumeType")
+                    or v_obj.get("RAIDType")
+                    or _smc_vol.get("RaidType")
+                    or (f"RAID {v_obj['Raid']}" if v_obj.get("Raid") else "")
+                    or v_obj.get("LogicalDriveType")
+                    or "RAID"
+                ).strip()
+                cap_bytes = v_obj.get("CapacityBytes")
+                cap_gib = v_obj.get("CapacityGiB")
+                cap_mib = v_obj.get("CapacityMiB")
+                cap_b = 0
+                if isinstance(cap_bytes, (int, float)) and cap_bytes > 0:
+                    cap_b = int(cap_bytes)
+                elif isinstance(cap_gib, (int, float)) and cap_gib > 0:
+                    cap_b = int(cap_gib * (1024**3))
+                elif isinstance(cap_mib, (int, float)) and cap_mib > 0:
+                    cap_b = int(cap_mib * (1024**2))
+                v_cap_gb = round(cap_b / (1024**3), 1) if cap_b else 0
+                v_health = str((v_obj.get("Status") or {}).get("Health") or "OK").strip()
+                v_bootable = bool(v_obj.get("Bootable") or v_obj.get("IsBootDisk") or "BOOT" in v_name.upper())
+
+                volumes_list.append({
+                    "id": str(v_obj.get("Id") or v_name),
+                    "name": v_name,
+                    "volume_type": v_type,
+                    "capacity_gb": v_cap_gb,
+                    "health": v_health,
+                    "bootable": v_bootable,
+                    **volume_identity_fields(v_obj),
+                })
+
+        if volumes_list:
+            has_lv = any(
+                str(v.get("volume_type", "")).upper() not in self._NON_RAID_VOL_TYPES
+                for v in volumes_list
+            )
+        elif vol_members:
+            _is_passthrough_ctrl = any(
+                k in ctrl_name.upper() or k in ctrl_id.upper()
+                for k in self._PASSTHROUGH_CTRL_KEYWORDS
+            )
+            has_lv = not _is_passthrough_ctrl
+        else:
+            has_lv = False
+
+        return volumes_list, vol_drive_uris, vol_drive_ids, has_lv
+
+    def _fetch_and_parse_controller_drives(
+        self,
+        ctrl_id: str,
+        ctrl_name: str,
+        drive_items: list,
+        sc_candidates: list,
+        ctrl_pcie: dict,
+        vol_drive_uris: set,
+        vol_drive_ids: set,
+        has_lv: bool,
+        pcie_cache: Optional[list],
+    ) -> list:
+        """Fetch unexpanded drive resources concurrently and parse/deduplicate them."""
+        drive_jsons = []
+        drives_to_fetch = []
+        _FULL_DRIVE_KEYS = (
+            "CapacityBytes", "CapacityGiB", "CapacityGB", "CapacityMiB",
+            "MediaType", "Model", "SerialNumber", "InterfaceType",
+            "InterfaceSpeedMbps", "DiskDriveUse", "EncryptedDrive",
+            "BlockSizeBytes", "Manufacturer", "PartNumber",
+        )
+        for dr in drive_items:
+            if not isinstance(dr, dict):
+                continue
+            has_full = any(k in dr for k in _FULL_DRIVE_KEYS) and len(dr) > 2
+            if has_full:
+                drive_jsons.append(dr)
+            elif dr.get("@odata.id") and hasattr(self, "_request_cache") and dr["@odata.id"] in self._request_cache:
+                cached_dr = self._request_cache[dr["@odata.id"]]
+                if isinstance(cached_dr, dict) and len(cached_dr) > 1:
+                    drive_jsons.append(cached_dr)
+                else:
+                    drives_to_fetch.append(dr)
+            elif dr.get("@odata.id"):
+                drives_to_fetch.append(dr)
+            else:
+                drive_jsons.append(dr)
+
+        if drives_to_fetch:
+            max_w = min(getattr(self, "_get_phase_worker_count", lambda d: d)(3), len(drives_to_fetch))
+            _wrap_task = getattr(self, "_wrap_phase_task", lambda fn: fn)
+            pool = ThreadPoolExecutor(max_workers=max_w)
+            try:
+                futures = [
+                    pool.submit(_wrap_task(self._get), dr["@odata.id"]) if dr.get("@odata.id") else None
+                    for dr in drives_to_fetch
+                ]
+                active_futs = [f for f in futures if f is not None]
+                if active_futs:
+                    wait(active_futs, timeout=20.0)
+                for fut, dr in zip(futures, drives_to_fetch):
+                    if callable(getattr(self, "_is_cancelled_or_skipped", None)) and self._is_cancelled_or_skipped():
+                        break
+                    if fut is None:
+                        if isinstance(dr, dict):
+                            drive_jsons.append(dr)
+                    else:
+                        try:
+                            if fut.done():
+                                res = fut.result()
+                                if isinstance(res, dict):
+                                    drive_jsons.append(res)
+                        except Exception as exc:
+                            logger.debug(f"Error fetching drive data: {exc}")
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+        sc_by_sn: dict = {}
+        sc_by_port: dict = {}
+        for sc_item in sc_candidates:
+            if not isinstance(sc_item, dict):
+                continue
+            sc_sn = str(sc_item.get("SerialNumber") or "").strip()
+            if sc_sn and sc_sn.lower() not in ("not available", "none", "unknown", "n/a"):
+                sc_by_sn[sc_sn] = sc_item
+                sc_by_sn[sc_sn.upper()] = sc_item
+            sc_m_id = str(sc_item.get("MemberId") or "").strip()
+            if sc_m_id:
+                sc_by_port[sc_m_id] = sc_item
+            sc_nm = str(sc_item.get("Name") or "").strip()
+            if sc_nm:
+                sc_by_port[sc_nm] = sc_item
+
+        parsed_drives = []
+        ctrl_seen_drive_sns: set = set()
+        ctrl_seen_drive_ids: set = set()
+        for dr_data in drive_jsons:
+            if not isinstance(dr_data, dict):
+                continue
+            matched_sc = None
+            d_sn = str(dr_data.get("SerialNumber") or "").strip()
+            if d_sn and d_sn in sc_by_sn:
+                matched_sc = sc_by_sn[d_sn]
+            elif d_sn and d_sn.upper() in sc_by_sn:
+                matched_sc = sc_by_sn[d_sn.upper()]
+            else:
+                d_id = str(dr_data.get("Id") or "").strip()
+                port_m = re.search(r'Port[-_]?(\d+)', d_id, re.I)
+                if port_m and port_m.group(1) in sc_by_port:
+                    matched_sc = sc_by_port[port_m.group(1)]
+
+            drv_ctrl_name = ctrl_name
+            drv_ctrl_pcie = ctrl_pcie
+            if matched_sc:
+                drv_ctrl_name = matched_sc.get("Name") or ctrl_name
+                sc_dp = [str(p) for p in (matched_sc.get("SupportedDeviceProtocols") or [])]
+                if sc_dp:
+                    drv_ctrl_pcie = dict(ctrl_pcie)
+                    drv_ctrl_pcie["device_protocols"] = sc_dp
+                    dp_up = {p.upper() for p in sc_dp}
+                    drv_ctrl_pcie["is_trimode"] = "NVME" in dp_up and bool(dp_up & {"SAS", "SATA"})
+
+            dr_uri = str(dr_data.get("@odata.id") or "").strip()
+            dr_id = str(dr_data.get("Id") or "").strip()
+            dr_has_lv = (
+                ((dr_uri and dr_uri in vol_drive_uris) or (dr_id and dr_id in vol_drive_ids))
+                if (vol_drive_uris or vol_drive_ids)
+                else has_lv
+            )
+
+            parsed = self._parse_drive_details(
+                ctrl_id, drv_ctrl_name, dr_data, dr_has_lv,
+                ctrl_pcie=drv_ctrl_pcie, pcie_cache=pcie_cache,
+                controller_json=matched_sc,
+            )
+            if not parsed:
+                continue
+            p_sn = str(parsed.get("serial_number") or "").strip().upper()
+            p_id = str(parsed.get("id") or "").strip().upper()
+            if p_sn and p_sn not in ("UNKNOWN", "NONE", "N/A", "NOT AVAILABLE") and p_sn in ctrl_seen_drive_sns:
+                logger.debug("Skipping duplicate drive in controller %s (serial %s)", ctrl_id, p_sn)
+                continue
+            if p_id and p_id in ctrl_seen_drive_ids:
+                logger.debug("Skipping duplicate drive in controller %s (ID %s)", ctrl_id, p_id)
+                continue
+            if p_sn and p_sn not in ("UNKNOWN", "NONE", "N/A", "NOT AVAILABLE"):
+                ctrl_seen_drive_sns.add(p_sn)
+            if p_id:
+                ctrl_seen_drive_ids.add(p_id)
+            parsed["controller_name"] = drv_ctrl_name
+            parsed_drives.append(parsed)
+
+        return parsed_drives
+
+    def _append_synthetic_empty_bays(self, storage_data: list) -> None:
+        """Append globalized synthetic empty bay records when enclosure slot counts exceed populated drives."""
+        non_boot_ctrls = [c for c in storage_data if isinstance(c, dict) and not c.get("is_boot_ctrl")]
+        if not non_boot_ctrls:
+            return
+
+        total_bmc_absent = 0
+        for c in non_boot_ctrls:
+            c_drives = c.get("drives")
+            if isinstance(c_drives, list):
+                for d in c_drives:
+                    if isinstance(d, dict) and not d.get("populated", True):
+                        total_bmc_absent += 1
+        if total_bmc_absent != 0:
+            return
+
+        total_populated = 0
+        for c in non_boot_ctrls:
+            c_drives = c.get("drives")
+            if isinstance(c_drives, list):
+                for d in c_drives:
+                    if isinstance(d, dict) and d.get("populated", True):
+                        total_populated += 1
+
+        total_slots = 0
+        for c in non_boot_ctrls:
+            c_encs = c.get("enclosures")
+            enc_slots = 0
+            if isinstance(c_encs, list):
+                for e in c_encs:
+                    if isinstance(e, dict) and not e.get("has_sas_expander"):
+                        s_cnt = e.get("slot_count")
+                        if isinstance(s_cnt, (int, float)):
+                            enc_slots += int(s_cnt)
+            if enc_slots > total_slots:
+                total_slots = enc_slots
+
+        _sku_sys = getattr(self, "sys_sku", "").upper()
+        _unknown_hpe_sku = hpe_unknown_sku(getattr(self, "sys_model", ""), _sku_sys)
+        if _unknown_hpe_sku:
+            total_slots = 0
+            logger.debug(
+                "HPE SKU %s is not in the chassis database; bay count is not assessed",
+                self.sys_sku,
+            )
+        _sku_entry = None if _unknown_hpe_sku else (HPE_SKU_CHASSIS_DB.get(_sku_sys) or DELL_SKU_CHASSIS_DB.get(_sku_sys))
+        if _sku_entry and _sku_entry[0] > total_slots:
+            total_slots = _sku_entry[0]
+            logger.debug("Slot count overridden by SKU DB: SKU=%s → %d bays (%s)", self.sys_sku, total_slots, _sku_entry[1])
+        elif not _unknown_hpe_sku and not _sku_entry and total_slots == 0:
+            _raw_model = getattr(self, "sys_model", "")
+            _mkey = re.sub(r'^(?:PowerEdge|ProLiant|ThinkSystem)\s+', '', _raw_model, flags=re.I).upper().strip()
+            _mkey = re.sub(r'[-]\d+$', '', _mkey)
+            _dell_entry = DELL_MODEL_CHASSIS_DB.get(_mkey)
+            if _dell_entry and _dell_entry[0] > total_slots:
+                total_slots = _dell_entry[0]
+                logger.debug(
+                    "Slot count fallback from Dell model DB: model=%s → %d bays (%s)",
+                    _raw_model, total_slots, _dell_entry[1],
+                )
+            else:
+                _lenovo_entry = LENOVO_MODEL_CHASSIS_DB.get(_mkey)
+                if isinstance(_lenovo_entry, dict):
+                    _bays_val = _lenovo_entry.get("bays", 0)
+                    if isinstance(_bays_val, int) and _bays_val > total_slots:
+                        total_slots = _bays_val
+                        logger.debug(
+                            "Slot count fallback from Lenovo model DB: model=%s → %d bays (%s)",
+                            _raw_model, total_slots, _lenovo_entry.get("label", ""),
+                        )
+
+        synthetic_needed = 0 if _unknown_hpe_sku else max(0, total_slots - total_populated)
+        if synthetic_needed <= 0:
+            return
+
+        target_ctrl = None
+        for c in non_boot_ctrls:
+            c_drives = c.get("drives")
+            if isinstance(c_drives, list) and any(isinstance(d, dict) and d.get("populated", True) for d in c_drives):
+                target_ctrl = c
+                break
+        if target_ctrl is None and non_boot_ctrls:
+            target_ctrl = non_boot_ctrls[0]
+
+        if target_ctrl is None:
+            return
+        ctrl_drives = target_ctrl.get("drives")
+        if not isinstance(ctrl_drives, list):
+            ctrl_drives = []
+            target_ctrl["drives"] = ctrl_drives
+        for _i in range(synthetic_needed):
+            ctrl_drives.append({
+                "populated":           False,
+                "bay_slot":            None,
+                "bay_position":        "Front",
+                "is_edsff":            False,
+                "form_factor_label":   "",
+                "nvme_connector":      "",
+                "id":                  f"synthetic-empty-{_i}",
+                "name":                "Empty Bay",
+                "model":               "",
+                "product_id":          "",
+                "media_type":          "",
+                "protocol":            "",
+                "capacity_gb":         0,
+                "firmware":            "",
+                "endurance_remaining_pct": "N/A",
+                "drive_health":        "",
+                "category":            "Empty",
+                "vsan_eligible":       False,
+                "status_badge":        "<span style='color:var(--text-muted)'>&#9675; Empty</span>",
+                "behind_trimode":      False,
+                "single_lane_alert":   False,
+                "pcie_lanes_in_use":   None,
+                "pcie_max_lanes":      None,
+                "pcie_gen":            None,
+                "is_qlc":              False,
+            })
+
+    def collect_storage_subsystem(self, pcie_cache: Optional[list] = None) -> list:
+        storage_data: list = []
+
+        ordered_uris, blocked = self._discover_storage_controller_uris()
+        if blocked is not None:
+            return blocked
 
         seen_ctrl_ids: set = set()
         seen_ctrl_serials: set = set()
         seen_ctrl_pci_quads: set = set()
-        seen_ctrl_models: set = set()
         seen_drive_serials: set = set()
 
         for uri in ordered_uris:
             ctrl = self._get(uri)
             if not ctrl:
                 continue
-            ctrl_id   = str(ctrl.get("Id", "Unknown"))
+            ctrl_id = str(ctrl.get("Id", "Unknown"))
             ctrl_name = str(ctrl.get("Name") or ctrl.get("Id") or "Storage Controller").strip()
-            ctrl_sn   = str(
+            ctrl_sn = str(
                 ctrl.get("SerialNumber")
                 or get_nested(ctrl, "Oem", "Hpe", "SerialNumber")
                 or get_nested(ctrl, "Oem", "Dell", "SerialNumber")
                 or ""
             ).strip()
 
-            # Deduplicate by ctrl_id or serial number
             if ctrl_id in seen_ctrl_ids:
                 continue
             if ctrl_sn and ctrl_sn in seen_ctrl_serials:
                 logger.debug("Skipping duplicate storage controller by serial %s (ID: %s)", ctrl_sn, ctrl_id)
                 continue
 
-            vols_ref = ctrl.get("Volumes") or {}
-            if isinstance(vols_ref, dict):
-                _v_uri = vols_ref.get("@odata.id") or vols_ref.get("href")
-                if _v_uri:
-                    vols = self._get_members(_v_uri)
-                else:
-                    vols = vols_ref.get("Members", [])
-            else:
-                vols = vols_ref if isinstance(vols_ref, list) else []
-            if not isinstance(vols, list):
-                vols = []
-
-            # HPE SmartStorage: LogicalDrives is a link ({@odata.id} or {href}),
-            # not an inline Members list.  Follow the link to check for volumes.
-            hpe_ld_ref = (
-                ctrl.get("LogicalDrives")
-                or get_nested(ctrl, "Links", "LogicalDrives")
-                or get_nested(ctrl, "links", "LogicalDrives")
-                or get_nested(ctrl, "links", "logicaldrives")
-                or {}
-            )
-            if isinstance(hpe_ld_ref, dict):
-                _ld_uri = hpe_ld_ref.get("@odata.id") or hpe_ld_ref.get("href")
-                if _ld_uri:
-                    hpe_ld = self._get_members(_ld_uri)
-                else:
-                    hpe_ld = hpe_ld_ref.get("Members") or hpe_ld_ref.get("members", [])
-            else:
-                hpe_ld = hpe_ld_ref if isinstance(hpe_ld_ref, list) else []
-            if not isinstance(hpe_ld, list):
-                hpe_ld = []
-            has_lv = len(vols) > 0 or len(hpe_ld) > 0
-
+            vols, hpe_ld, has_lv, drive_items = self._extract_controller_refs(ctrl)
             is_boot_ctrl = any(
                 k in ctrl_id.upper() or k in ctrl_name.upper()
-                for k in [
-                    "BOSS", "NS204I", "AHCI.SLOT", "88NR2241", "MRVL", "MARVELL", "HA-RAID",
-                    "B545I", "B545", "M.2 RAID", "M.2 BOOT", "M.2 ADAPTER", "M.2 ENABLEMENT",
-                    "SATADOM", "IDSDM", "SAS3808N",
-                ]
+                for k in self._BOOT_CTRL_KEYWORDS
             )
-
-            # Check for drive references before expanding enclosures or PCI cache
-            raw_drives = ctrl.get("Drives", [])
-            if isinstance(raw_drives, dict) and (raw_drives.get("@odata.id") or raw_drives.get("href")):
-                raw_drives = self._get_members(raw_drives.get("@odata.id") or raw_drives.get("href"))
-            elif isinstance(raw_drives, list) and raw_drives:
-                deduped_raw = []
-                seen_raw_refs = set()
-                for rd in raw_drives:
-                    if isinstance(rd, dict):
-                        ref = rd.get("@odata.id") or rd.get("href")
-                        if ref:
-                            if ref in seen_raw_refs:
-                                continue
-                            seen_raw_refs.add(ref)
-                    deduped_raw.append(rd)
-                raw_drives = self._expand_odata_stubs(deduped_raw)
-            if not raw_drives:
-                _pd_ref = (
-                    ctrl.get("PhysicalDrives")
-                    or ctrl.get("DiskDrives")
-                    or (ctrl.get("Links") or {}).get("PhysicalDrives")
-                    or (ctrl.get("Links") or {}).get("DiskDrives")
-                    or (ctrl.get("Links") or {}).get("Drives")
-                    or (ctrl.get("links") or {}).get("PhysicalDrives")
-                    or (ctrl.get("links") or {}).get("DiskDrives")
-                    or (ctrl.get("links") or {}).get("Drives")
-                    or (ctrl.get("links") or {}).get("physicaldrives")
-                    or (ctrl.get("links") or {}).get("diskdrives")
-                    or {}
-                )
-                if isinstance(_pd_ref, dict):
-                    _pd_uri = _pd_ref.get("@odata.id") or _pd_ref.get("href")
-                    if _pd_uri:
-                        if hasattr(self, "_request_cache") and _pd_uri in self._request_cache:
-                            pd_cached = self._request_cache[_pd_uri]
-                            raw_drives = pd_cached if isinstance(pd_cached, list) else (
-                                (pd_cached.get("Members") or pd_cached.get("members") or []) if isinstance(pd_cached, dict) else []
-                            )
-                        else:
-                            raw_drives = self._get_members(_pd_uri)
-                    else:
-                        raw_drives = _pd_ref.get("Members") or _pd_ref.get("members") or []
-                elif isinstance(_pd_ref, list) and _pd_ref:
-                    raw_drives = _pd_ref
-            drives = (raw_drives or ctrl.get("Devices", []))
-            if isinstance(drives, list) and drives:
-                drives = self._expand_odata_stubs(drives)
-            drive_items = []
-            seen_dr_items = set()
-            for dr in (drives or []):
-                if isinstance(dr, dict):
-                    dr_ref = dr.get("@odata.id") or dr.get("href") or dr.get("Id")
-                    if dr_ref:
-                        if dr_ref in seen_dr_items:
-                            continue
-                        seen_dr_items.add(dr_ref)
-                    drive_items.append(dr)
-
-            # Bypass PCI matching and enclosure expansion for unused 0-drive storage controllers
             if not drive_items and not has_lv and not is_boot_ctrl:
                 logger.debug(
                     "Bypassing expansion for unused storage controller %s (ID: %s, 0 drives, 0 volumes)",
@@ -1227,123 +1711,10 @@ class _StorageMixin(_CollectorBase):
                 )
                 continue
 
-            # ── Controller firmware + model ────────────────────────────────
-            ctrl_fw    = self._extract_fw_version(ctrl.get("FirmwareVersion"))
-            ctrl_model = str(ctrl.get("Model") or "").strip()
-            # Fall back into Controllers or StorageControllers if top-level is absent or generic
-            sc_candidates = []
-            if isinstance(ctrl.get("Controllers"), list):
-                sc_candidates.extend(self._expand_odata_stubs(ctrl.get("Controllers")))
-            if isinstance(ctrl.get("StorageControllers"), list):
-                sc_candidates.extend(self._expand_odata_stubs(ctrl.get("StorageControllers")))
-
-            # Check if sc_candidates contains multiple distinct controllers (e.g. AMI MegaRAC / ASRock StorageUnit)
-            _distinct_sc_names = {str(sc.get("Name") or "").strip() for sc in sc_candidates if isinstance(sc, dict) and sc.get("Name")}
-            _has_multi_sc = len(_distinct_sc_names) > 1
-
-            for sc in sc_candidates:
-                if isinstance(sc, dict):
-                    _smc_sc = ((sc.get("Oem") or {}).get("Supermicro") or {})
-                    if not isinstance(_smc_sc, dict):
-                        _smc_sc = {}
-                    if not ctrl_fw and not _has_multi_sc:
-                        ctrl_fw = self._extract_fw_version(
-                            sc.get("FirmwareVersion")
-                            or sc.get("FirmwarePackageVersion")
-                            or _smc_sc.get("Firmware Version")
-                            or _smc_sc.get("FirmwareVersion")
-                        )
-                    if not ctrl_model and not _has_multi_sc:
-                        ctrl_model = str(
-                            sc.get("Model")
-                            or sc.get("PartNumber")
-                            or _smc_sc.get("Controller")
-                            or _smc_sc.get("PN")
-                            or ""
-                        ).strip()
-                    sc_name = str(sc.get("Name") or "").strip()
-                    if sc_name and not is_generic_ctrl_name(sc_name) and not _has_multi_sc:
-                        if (
-                            not ctrl_name
-                            or is_generic_ctrl_name(ctrl_name)
-                            or ctrl_name == ctrl_id
-                        ):
-                            ctrl_name = sc_name
-                if ctrl_fw and ctrl_model:
-                    break
-
-            if _has_multi_sc:
-                if not ctrl_name or ctrl_name == ctrl_id or is_generic_ctrl_name(ctrl_name):
-                    ctrl_name = f"Storage Subsystem ({ctrl_id})"
-            elif ctrl_model and (
-                is_generic_ctrl_name(ctrl_name)
-                or ctrl_name == ctrl_id
-            ):
-                ctrl_name = ctrl_model
-
-            # ── PCIe / tri-mode analysis for this controller ───────────────
-            ctrl_pcie = self._parse_ctrl_pcie(ctrl)
-            # Name-based tri-mode / software RAID fallback when device protocol list is absent
-            ctrl_name_up_local = ctrl_name.upper()
-            ctrl_id_up_local = ctrl_id.upper()
-            ctrl_model_up_local = str(ctrl.get("Model") or ctrl_model).upper()
-            ctrl_full_str = f"{ctrl_name_up_local} {ctrl_id_up_local} {ctrl_model_up_local}"
-
-            _is_vmd = ctrl_pcie.get("is_vmd", False) or any(k in ctrl_full_str for k in ["VMD", "VROC"])
-            ctrl_pcie["is_vmd"] = _is_vmd
-
-            _is_sw_raid = ctrl_pcie.get("is_software_raid", False) or any(p in ctrl_full_str for p in self._SOFTWARE_RAID_NAMES) or _is_vmd
-            if _is_sw_raid:
-                ctrl_pcie["is_software_raid"] = True
-                ctrl_pcie["is_trimode"] = False
-
-            _is_known_non_trimode = any(
-                p in ctrl_name_up_local or p in ctrl_id_up_local
-                for p in ["AHCI", "SATA", "INTEL", "VMD", "VROC", "CPU", "DIRECT", "CHIPSET", "ASMEDIA", "AMD", "ASROCK", "ASUS", "GLOTRENDS", "PU41", "BIFURCATION", "EXTENDER", "EXPANDER", "RETIMER", "SWITCH", "BRIDGE", "UNMANAGED", "HBA3", "HBA 3", "HBA330", "HBA350", "HBA355"]
-            ) or _is_sw_raid
-            if not ctrl_pcie["is_trimode"] and not _is_sw_raid:
-                ctrl_pcie["is_trimode"] = (
-                    any(p.upper() in ctrl_name_up_local or p.upper() in ctrl_full_str for p in self._TRIMODE_NAMES)
-                    and not _is_known_non_trimode
-                )
-            elif _is_known_non_trimode and not any(p.upper() in ctrl_name_up_local for p in self._TRIMODE_NAMES):
-                ctrl_pcie["is_trimode"] = False
-
-            # ── Enclosure / backplane discovery ───────────────────────────
-            seen_enc_uris: set = set()
-            enclosures: list = []
-
-            # Path 1 — DMTF Links.Enclosures (Dell iDRAC, generic Redfish)
-            for enc_ref in (get_nested(ctrl, "Links", "Enclosures", default=[]) or []):
-                enc_uri = enc_ref.get("@odata.id") if isinstance(enc_ref, dict) else None
-                if not enc_uri or enc_uri in seen_enc_uris:
-                    continue
-                seen_enc_uris.add(enc_uri)
-                enc = self._get(enc_uri) or {}
-                if enc.get("Id") or enc.get("Name"):
-                    enclosures.append(
-                        self._parse_enclosure(enc, ctrl_id, ctrl_name)
-                    )
-
-            # Path 2 — HPE SmartStorage Links.StorageEnclosures collection
-            hpe_enc_coll_uri = (
-                get_nested(ctrl, "Links", "StorageEnclosures", "@odata.id")
-                or get_nested(ctrl, "Links", "StorageEnclosures", "href")
-                or get_nested(ctrl, "links", "StorageEnclosures", "@odata.id")
-                or get_nested(ctrl, "links", "StorageEnclosures", "href")
-                or get_nested(ctrl, "links", "storageenclosures", "href")
+            ctrl_fw, ctrl_model, ctrl_name, sc_candidates, ctrl_pcie = self._resolve_controller_identity(
+                ctrl, ctrl_id, ctrl_name
             )
-            if hpe_enc_coll_uri:
-                for enc_ref in self._get_members(hpe_enc_coll_uri):
-                    enc_uri = (enc_ref.get("@odata.id") or enc_ref.get("href")) if isinstance(enc_ref, dict) else (enc_ref if isinstance(enc_ref, str) else None)
-                    if not enc_uri or enc_uri in seen_enc_uris:
-                        continue
-                    seen_enc_uris.add(enc_uri)
-                    enc = self._get(enc_uri) or {}
-                    if enc.get("Id") or enc.get("Name"):
-                        enclosures.append(
-                            self._parse_enclosure(enc, ctrl_id, ctrl_name)
-                        )
+            enclosures = self._discover_controller_enclosures(ctrl, ctrl_id, ctrl_name)
 
             ctrl_pci = extract_pci_ids_from_dict(ctrl, get_fn=self._get)
             if not ctrl_pci["pci_quad"] and pcie_cache:
@@ -1356,89 +1727,9 @@ class _StorageMixin(_CollectorBase):
                 logger.debug("Skipping duplicate storage controller by PCI quad %s (ID: %s)", ctrl_pci_quad, ctrl_id)
                 continue
 
-            # Volume / Virtual Disk details
-            volumes_list = []
-            vol_drive_uris = set()
-            vol_drive_ids = set()
-            vol_members = vols if vols else hpe_ld
-            if not vol_members and get_nested(ctrl, "Volumes", "@odata.id"):
-                vol_members = self._get_members(ctrl["Volumes"]["@odata.id"])
-
-            if vol_members:
-                for v_item in (vol_members if isinstance(vol_members, list) else []):
-                    v_uri = v_item.get("@odata.id") if isinstance(v_item, dict) else (v_item if isinstance(v_item, str) else None)
-                    if not v_uri:
-                        continue
-                    v_obj = self._get(v_uri) or {}
-                    if not v_obj or v_obj.get("error"):
-                        continue
-                    # Collect drives attached to this volume
-                    for dr_ref in ((v_obj.get("Links") or {}).get("Drives") or []):
-                        if isinstance(dr_ref, dict):
-                            d_uri = dr_ref.get("@odata.id") or dr_ref.get("href")
-                            if d_uri:
-                                vol_drive_uris.add(d_uri)
-                                vol_drive_ids.add(d_uri.rstrip("/").split("/")[-1])
-                    _smc_vol = ((v_obj.get("Oem") or {}).get("Supermicro") or {})
-                    if not isinstance(_smc_vol, dict):
-                        _smc_vol = {}
-                    v_name = str(
-                        v_obj.get("LogicalDriveName")
-                        or _smc_vol.get("VDName")
-                        or v_obj.get("Name")
-                        or v_obj.get("Id")
-                        or "Volume"
-                    ).strip()
-                    v_type = str(
-                        v_obj.get("VolumeType")
-                        or v_obj.get("RAIDType")
-                        or _smc_vol.get("RaidType")
-                        or (f"RAID {v_obj['Raid']}" if v_obj.get("Raid") else "")
-                        or v_obj.get("LogicalDriveType")
-                        or "RAID"
-                    ).strip()
-                    cap_bytes = v_obj.get("CapacityBytes")
-                    cap_gib = v_obj.get("CapacityGiB")
-                    cap_mib = v_obj.get("CapacityMiB")
-                    cap_b = 0
-                    if isinstance(cap_bytes, (int, float)) and cap_bytes > 0:
-                        cap_b = int(cap_bytes)
-                    elif isinstance(cap_gib, (int, float)) and cap_gib > 0:
-                        cap_b = int(cap_gib * (1024**3))
-                    elif isinstance(cap_mib, (int, float)) and cap_mib > 0:
-                        cap_b = int(cap_mib * (1024**2))
-                    v_cap_gb = round(cap_b / (1024**3), 1) if cap_b else 0
-                    v_health = str((v_obj.get("Status") or {}).get("Health") or "OK").strip()
-                    v_bootable = bool(v_obj.get("Bootable") or v_obj.get("IsBootDisk") or "BOOT" in v_name.upper())
-
-                    volumes_list.append({
-                        "id": str(v_obj.get("Id") or v_name),
-                        "name": v_name,
-                        "volume_type": v_type,
-                        "capacity_gb": v_cap_gb,
-                        "health": v_health,
-                        "bootable": v_bootable,
-                        **volume_identity_fields(v_obj),
-                    })
-
-            _NON_RAID_VOL_TYPES = {
-                "RAWDEVICE", "RAW", "PASSTHROUGH", "PASS-THROUGH",
-                "NONRAID", "NON-RAID", "NONREDUNDANTRAW", "DIRECT",
-            }
-            if volumes_list:
-                has_lv = any(
-                    str(v.get("volume_type", "")).upper() not in _NON_RAID_VOL_TYPES
-                    for v in volumes_list
-                )
-            elif vol_members:
-                _is_passthrough_ctrl = any(
-                    k in ctrl_name.upper() or k in ctrl_id.upper()
-                    for k in ["EXTENDER", "EXPANDER", "RETIMER", "SWITCH", "BRIDGE", "DIRECT", "AHCI", "HBA", "NONRAID", "UNMANAGED"]
-                )
-                has_lv = not _is_passthrough_ctrl
-            else:
-                has_lv = False
-
+            volumes_list, vol_drive_uris, vol_drive_ids, has_lv = self._collect_controller_volumes(
+                ctrl, ctrl_id, ctrl_name, vols, hpe_ld
+            )
             bbu_info = self._parse_controller_bbu(ctrl)
             ctrl_pcie_errs, ctrl_port_metrics = self._collect_ctrl_port_pcie_errors(ctrl, sc_candidates)
 
@@ -1461,16 +1752,13 @@ class _StorageMixin(_CollectorBase):
                 "pcie_errors":         ctrl_pcie_errs,
                 "port_metrics":        ctrl_port_metrics,
                 "enclosures":          enclosures,
-                "drives":              [],
-                # BOSS-S1/S2, NS204I, and Marvell 88NR2241 are M.2 boot-device cards, not standard drive bays.
-                # Flag them so bay-count logic and Drive Bay UI can exclude them.
+                "drives":              self._fetch_and_parse_controller_drives(
+                    ctrl_id, ctrl_name, drive_items, sc_candidates, ctrl_pcie,
+                    vol_drive_uris, vol_drive_ids, has_lv, pcie_cache,
+                ),
                 "is_boot_ctrl":        any(
                     k in ctrl_id.upper() or k in ctrl_name.upper()
-                    for k in [
-                        "BOSS", "NS204I", "AHCI.SLOT", "88NR2241", "MRVL", "MARVELL", "HA-RAID",
-                        "B545I", "B545", "M.2 RAID", "M.2 BOOT", "M.2 ADAPTER", "M.2 ENABLEMENT",
-                        "SATADOM", "IDSDM", "SAS3808N",
-                    ]
+                    for k in self._BOOT_CTRL_KEYWORDS
                 ),
                 "vendor_id":           ctrl_pci["vendor_id"],
                 "device_id":           ctrl_pci["device_id"],
@@ -1479,165 +1767,19 @@ class _StorageMixin(_CollectorBase):
                 "pci_quad":            ctrl_pci["pci_quad"],
                 "pci_pair":            ctrl_pci["pci_pair"],
             }
-            # Concurrently fetch drive details via sub-threadpool
-            drive_jsons = []
-            drives_to_fetch = []
-            for dr in drive_items:
-                if not isinstance(dr, dict):
-                    continue
-                # If drive item is already populated with specification details from $expand or inline array:
-                has_full = any(
-                    k in dr
-                    for k in (
-                        "CapacityBytes",
-                        "CapacityGiB",
-                        "CapacityGB",
-                        "CapacityMiB",
-                        "MediaType",
-                        "Model",
-                        "SerialNumber",
-                        "InterfaceType",
-                        "InterfaceSpeedMbps",
-                        "DiskDriveUse",
-                        "EncryptedDrive",
-                        "BlockSizeBytes",
-                        "Manufacturer",
-                        "PartNumber",
-                    )
-                ) and len(dr) > 2
-                if has_full:
-                    drive_jsons.append(dr)
-                elif dr.get("@odata.id") and hasattr(self, "_request_cache") and dr["@odata.id"] in self._request_cache:
-                    cached_dr = self._request_cache[dr["@odata.id"]]
-                    if isinstance(cached_dr, dict) and len(cached_dr) > 1:
-                        drive_jsons.append(cached_dr)
-                    else:
-                        drives_to_fetch.append(dr)
-                elif dr.get("@odata.id"):
-                    drives_to_fetch.append(dr)
-                else:
-                    drive_jsons.append(dr)
-
-            if drives_to_fetch:
-                max_w = min(getattr(self, "_get_phase_worker_count", lambda d: d)(3), len(drives_to_fetch))
-                _wrap_task = getattr(self, "_wrap_phase_task", lambda fn: fn)
-                pool = ThreadPoolExecutor(max_workers=max_w)
-                try:
-                    futures = [
-                        pool.submit(_wrap_task(self._get), dr["@odata.id"]) if dr.get("@odata.id") else None
-                        for dr in drives_to_fetch
-                    ]
-                    active_futs = [f for f in futures if f is not None]
-                    if active_futs:
-                        wait(active_futs, timeout=20.0)
-                    for fut, dr in zip(futures, drives_to_fetch):
-                        if callable(getattr(self, "_is_cancelled_or_skipped", None)) and self._is_cancelled_or_skipped():
-                            break
-                        if fut is None:
-                            if isinstance(dr, dict):
-                                drive_jsons.append(dr)
-                        else:
-                            try:
-                                if fut.done():
-                                    res = fut.result()
-                                    if isinstance(res, dict):
-                                        drive_jsons.append(res)
-                            except Exception as exc:
-                                logger.debug(f"Error fetching drive data: {exc}")
-                finally:
-                    pool.shutdown(wait=False, cancel_futures=True)
-
-            # Pre-index sc_candidates for precise per-drive controller matching
-            sc_by_sn: dict = {}
-            sc_by_port: dict = {}
-            for sc_item in sc_candidates:
-                if not isinstance(sc_item, dict):
-                    continue
-                sc_sn = str(sc_item.get("SerialNumber") or "").strip()
-                if sc_sn and sc_sn.lower() not in ("not available", "none", "unknown", "n/a"):
-                    sc_by_sn[sc_sn] = sc_item
-                    sc_by_sn[sc_sn.upper()] = sc_item
-                sc_m_id = str(sc_item.get("MemberId") or "").strip()
-                if sc_m_id:
-                    sc_by_port[sc_m_id] = sc_item
-                sc_nm = str(sc_item.get("Name") or "").strip()
-                if sc_nm:
-                    sc_by_port[sc_nm] = sc_item
-
-            ctrl_seen_drive_sns: set = set()
-            ctrl_seen_drive_ids: set = set()
-            for dr_data in drive_jsons:
-                if isinstance(dr_data, dict):
-                    matched_sc = None
-                    d_sn = str(dr_data.get("SerialNumber") or "").strip()
-                    if d_sn and d_sn in sc_by_sn:
-                        matched_sc = sc_by_sn[d_sn]
-                    elif d_sn and d_sn.upper() in sc_by_sn:
-                        matched_sc = sc_by_sn[d_sn.upper()]
-                    else:
-                        d_id = str(dr_data.get("Id") or "").strip()
-                        port_m = re.search(r'Port[-_]?(\d+)', d_id, re.I)
-                        if port_m and port_m.group(1) in sc_by_port:
-                            matched_sc = sc_by_port[port_m.group(1)]
-
-                    drv_ctrl_name = ctrl_name
-                    drv_ctrl_pcie = ctrl_pcie
-                    if matched_sc:
-                        drv_ctrl_name = matched_sc.get("Name") or ctrl_name
-                        sc_dp = [str(p) for p in (matched_sc.get("SupportedDeviceProtocols") or [])]
-                        if sc_dp:
-                            drv_ctrl_pcie = dict(ctrl_pcie)
-                            drv_ctrl_pcie["device_protocols"] = sc_dp
-                            dp_up = {p.upper() for p in sc_dp}
-                            drv_ctrl_pcie["is_trimode"] = "NVME" in dp_up and bool(dp_up & {"SAS", "SATA"})
-
-                    dr_uri = str(dr_data.get("@odata.id") or "").strip()
-                    dr_id = str(dr_data.get("Id") or "").strip()
-                    dr_has_lv = (
-                        ((dr_uri and dr_uri in vol_drive_uris) or (dr_id and dr_id in vol_drive_ids))
-                        if (vol_drive_uris or vol_drive_ids)
-                        else has_lv
-                    )
-
-                    parsed = self._parse_drive_details(
-                        ctrl_id, drv_ctrl_name, dr_data, dr_has_lv,
-                        ctrl_pcie=drv_ctrl_pcie, pcie_cache=pcie_cache,
-                        controller_json=matched_sc)
-                    if parsed:
-                        p_sn = str(parsed.get("serial_number") or "").strip().upper()
-                        p_id = str(parsed.get("id") or "").strip().upper()
-                        if p_sn and p_sn not in ("UNKNOWN", "NONE", "N/A", "NOT AVAILABLE") and p_sn in ctrl_seen_drive_sns:
-                            logger.debug(
-                                "Skipping duplicate drive in controller %s (serial %s)",
-                                ctrl_id, p_sn,
-                            )
-                            continue
-                        if p_id and p_id in ctrl_seen_drive_ids:
-                            logger.debug(
-                                "Skipping duplicate drive in controller %s (ID %s)",
-                                ctrl_id, p_id,
-                            )
-                            continue
-                        if p_sn and p_sn not in ("UNKNOWN", "NONE", "N/A", "NOT AVAILABLE"):
-                            ctrl_seen_drive_sns.add(p_sn)
-                        if p_id:
-                            ctrl_seen_drive_ids.add(p_id)
-                        parsed["controller_name"] = drv_ctrl_name
-                        ctrl_info["drives"].append(parsed)
 
             pop_ctrl_drives = [d for d in ctrl_info["drives"] if isinstance(d, dict) and d.get("populated", True)]
-            if pop_ctrl_drives and all(d.get("is_boot") or str(d.get("category") or "") == "Boot Device" for d in pop_ctrl_drives):
+            if pop_ctrl_drives and all(
+                d.get("is_boot") or str(d.get("category") or "") == "Boot Device" for d in pop_ctrl_drives
+            ):
                 ctrl_info["is_boot_ctrl"] = True
 
-            # Record seen controller identifiers
             seen_ctrl_ids.add(ctrl_id)
             if ctrl_sn:
                 seen_ctrl_serials.add(ctrl_sn)
             if ctrl_pci_quad and ctrl_pci_quad not in ("N/A", "0000:0000:0000:0000"):
                 seen_ctrl_pci_quads.add(ctrl_pci_quad)
 
-            # Record non-empty drive serial numbers from this controller to catch
-            # dual-endpoint controllers that lack serial/PCI quad.
             ctrl_drive_sns = {
                 d.get("serial_number")
                 for d in ctrl_info["drives"]
@@ -1646,7 +1788,7 @@ class _StorageMixin(_CollectorBase):
             if ctrl_drive_sns and ctrl_drive_sns.issubset(seen_drive_serials):
                 logger.debug(
                     "Skipping duplicate storage controller %s (ID: %s) — all attached drives (%s) already processed",
-                    ctrl_name, ctrl_id, ctrl_drive_sns
+                    ctrl_name, ctrl_id, ctrl_drive_sns,
                 )
                 continue
             seen_drive_serials.update(ctrl_drive_sns)
@@ -1663,140 +1805,18 @@ class _StorageMixin(_CollectorBase):
                     seen_ctrl_pci_quads.add(c_quad_item)
                 storage_data.append(split_c)
 
-        # ── OEM storage fallback (e.g. Cisco nuova XML plugin) ───────────
+        # OEM storage fallback (e.g. Cisco nuova XML plugin)
         if not storage_data or all(len(c.get("drives", [])) == 0 for c in storage_data):
             fallback_storage = self.oem_storage_fallback()
             if fallback_storage:
-                logger.info(
-                    "OEM storage fallback yielded %d controller(s)",
-                    len(fallback_storage),
-                )
+                logger.info("OEM storage fallback yielded %d controller(s)", len(fallback_storage))
                 if not storage_data:
                     storage_data = fallback_storage
                 else:
-                    # Filter out empty placeholder controllers if fallback has populated controllers
                     storage_data = [c for c in storage_data if len(c.get("drives", [])) > 0]
                     storage_data.extend(fallback_storage)
 
-        # ── Globalized Synthetic empty bays per enclosure ────────────────────
-        # If the enclosures report slot_counts but we have no absent-bay
-        # records from the BMC across any controller, generate placeholder empties
-        # ONCE globally for the main chassis so the bay-utilization view can show
-        # accurate free-slot counts without multiplying empty bays across controllers.
-        non_boot_ctrls = [c for c in storage_data if isinstance(c, dict) and not c.get("is_boot_ctrl")]
-        if non_boot_ctrls:
-            total_bmc_absent = 0
-            for c in non_boot_ctrls:
-                c_drives = c.get("drives")
-                if isinstance(c_drives, list):
-                    for d in c_drives:
-                        if isinstance(d, dict) and not d.get("populated", True):
-                            total_bmc_absent += 1
-
-            if total_bmc_absent == 0:
-                total_populated = 0
-                for c in non_boot_ctrls:
-                    c_drives = c.get("drives")
-                    if isinstance(c_drives, list):
-                        for d in c_drives:
-                            if isinstance(d, dict) and d.get("populated", True):
-                                total_populated += 1
-
-                total_slots = 0
-                for c in non_boot_ctrls:
-                    c_encs = c.get("enclosures")
-                    enc_slots = 0
-                    if isinstance(c_encs, list):
-                        for e in c_encs:
-                            if isinstance(e, dict) and not e.get("has_sas_expander"):
-                                s_cnt = e.get("slot_count")
-                                if isinstance(s_cnt, (int, float)):
-                                    enc_slots += int(s_cnt)
-                    if enc_slots > total_slots:
-                        total_slots = enc_slots
-
-                _sku_sys = getattr(self, "sys_sku", "").upper()
-                _unknown_hpe_sku = hpe_unknown_sku(getattr(self, "sys_model", ""), _sku_sys)
-                if _unknown_hpe_sku:
-                    total_slots = 0
-                    logger.debug(
-                        "HPE SKU %s is not in the chassis database; bay count is not assessed",
-                        self.sys_sku,
-                    )
-                _sku_entry = None if _unknown_hpe_sku else (HPE_SKU_CHASSIS_DB.get(_sku_sys) or DELL_SKU_CHASSIS_DB.get(_sku_sys))
-                if _sku_entry and _sku_entry[0] > total_slots:
-                    total_slots = _sku_entry[0]
-                    logger.debug(
-                        "Slot count overridden by SKU DB: SKU=%s → %d bays (%s)",
-                        self.sys_sku, total_slots, _sku_entry[1],
-                    )
-                elif not _unknown_hpe_sku and not _sku_entry and total_slots == 0:
-                    _raw_model = getattr(self, "sys_model", "")
-                    _mkey = re.sub(r'^(?:PowerEdge|ProLiant|ThinkSystem)\s+', '', _raw_model, flags=re.I).upper().strip()
-                    _mkey = re.sub(r'[-]\d+$', '', _mkey)
-                    _dell_entry = DELL_MODEL_CHASSIS_DB.get(_mkey)
-                    if _dell_entry and _dell_entry[0] > total_slots:
-                        total_slots = _dell_entry[0]
-                        logger.debug(
-                            "Slot count fallback from Dell model DB: model=%s → %d bays (%s)",
-                            _raw_model, total_slots, _dell_entry[1],
-                        )
-                    else:
-                        _lenovo_entry = LENOVO_MODEL_CHASSIS_DB.get(_mkey)
-                        if isinstance(_lenovo_entry, dict):
-                            _bays_val = _lenovo_entry.get("bays", 0)
-                            if isinstance(_bays_val, int) and _bays_val > total_slots:
-                                total_slots = _bays_val
-                                logger.debug(
-                                    "Slot count fallback from Lenovo model DB: model=%s → %d bays (%s)",
-                                    _raw_model, total_slots, _lenovo_entry.get("label", ""),
-                                )
-
-                synthetic_needed = 0 if _unknown_hpe_sku else max(0, total_slots - total_populated)
-                if synthetic_needed > 0:
-                    target_ctrl = None
-                    for c in non_boot_ctrls:
-                        c_drives = c.get("drives")
-                        if isinstance(c_drives, list) and any(isinstance(d, dict) and d.get("populated", True) for d in c_drives):
-                            target_ctrl = c
-                            break
-                    if target_ctrl is None and non_boot_ctrls:
-                        target_ctrl = non_boot_ctrls[0]
-
-                    if target_ctrl is not None:
-                        ctrl_drives = target_ctrl.get("drives")
-                        if not isinstance(ctrl_drives, list):
-                            ctrl_drives = []
-                            target_ctrl["drives"] = ctrl_drives
-                        for _i in range(synthetic_needed):
-                            ctrl_drives.append({
-                            "populated":           False,
-                            "bay_slot":            None,
-                            "bay_position":        "Front",
-                            "is_edsff":            False,
-                            "form_factor_label":   "",
-                            "nvme_connector":      "",
-                            "id":                  f"synthetic-empty-{_i}",
-                            "name":               "Empty Bay",
-                            "model":               "",
-                            "product_id":          "",
-                            "media_type":          "",
-                            "protocol":            "",
-                            "capacity_gb":         0,
-                            "firmware":            "",
-                            "endurance_remaining_pct": "N/A",
-                            "drive_health":        "",
-                            "category":            "Empty",
-                            "vsan_eligible":       False,
-                            "status_badge":        "<span style='color:var(--text-muted)'>&#9675; Empty</span>",
-                            "behind_trimode":      False,
-                            "single_lane_alert":   False,
-                            "pcie_lanes_in_use":   None,
-                            "pcie_max_lanes":      None,
-                            "pcie_gen":            None,
-                            "is_qlc":              False,
-                        })
-
+        self._append_synthetic_empty_bays(storage_data)
         return storage_data
 
     # ------------------------------------------------------------------

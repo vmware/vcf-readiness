@@ -17,6 +17,7 @@ import argparse
 import base64
 import gzip
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -182,12 +183,11 @@ def _indented_warning(message: str) -> str:
 
 def _remote_gate_gap_warning(bind_host: str) -> str:
     return (
-        "[!] WARNING: This listener is reachable over HTTPS, but remote-mode gates remain local.\n"
-        f"    Bind {bind_host} is not loopback, and --allow-remote was not set.\n"
-        "    The credential vault, OS keychain, desktop folder chooser, saved plug-in credentials,\n"
-        "    and MTAT package install / upstream bridge remain available as on a local listener.\n"
-        "    Bind 127.0.0.1 to remove this exposure. --allow-remote applies the remote gates;\n"
-        "    it is not the recommended headless setup. Prefer the SSH local forward in docs/INSTALL.md:\n"
+        "[!] WARNING: This listener is reachable over HTTPS on a non-loopback interface.\n"
+        f"    Bind {bind_host} is not loopback, so remote-mode gates are enforced automatically:\n"
+        "    the credential vault, OS keychain, desktop folder chooser, saved plug-in credentials,\n"
+        "    and MTAT package install / upstream bridge are disabled.\n"
+        "    Bind 127.0.0.1 for local mode, or prefer the SSH local forward in docs/INSTALL.md:\n"
         "      ssh -L 7182:127.0.0.1:7182 user@server\n"
         "      python3 vcfr_web.py --no-browser"
     )
@@ -276,6 +276,32 @@ def _redeem_launch_token(query_tok: str) -> Optional[str]:
         _LAUNCH_SESSION = session
         _LAUNCH_REDEEMED_AT = now
         return session
+
+
+def _csrf_token_for_session(session: str) -> str:
+    """Derive a per-session CSRF token bound to this server process."""
+    return hmac.new(_CSRF_KEY, session.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+_CSRF_KEY: bytes = secrets.token_bytes(32)
+_MUTATING_METHODS = frozenset({"POST", "PUT", "DELETE", "PATCH"})
+_BINARY_UPLOAD_PATHS = frozenset({
+    "/api/plugins/vdt/install",
+    "/api/plugins/mtat/install",
+    "/api/import-summary-file",
+    "/api/import-hcl",
+    "/api/plugins/vinv/import",
+    "/api/plugins/vdt/import",
+})
+_ALLOWED_BINARY_CONTENT_TYPES = (
+    "application/json",
+    "application/octet-stream",
+    "application/zip",
+    "application/x-zip-compressed",
+    "application/gzip",
+    "application/x-gzip",
+    "multipart/form-data",
+)
 
 
 def _session_is_known(token: str) -> bool:
@@ -523,11 +549,12 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
         return h in {_normalise_host(ah) for ah in allow_hosts}
 
     def _is_allowed_origin(self, origin: str) -> bool:
-        if not origin:
+        if not origin or origin.lower() == "null":
             return False
         try:
             parsed = urllib.parse.urlparse(origin)
-            if parsed.scheme not in ("http", "https"):
+            expected_scheme = "https" if getattr(self.server, "tls_enabled", False) else "http"
+            if parsed.scheme != expected_scheme:
                 return False
             h = _normalise_host(parsed.hostname or "")
             if not h:
@@ -536,8 +563,7 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
             o_port = parsed.port or (443 if parsed.scheme == "https" else 80)
             if o_port != srv_port:
                 return False
-            allow_remote = getattr(self.server, "allow_remote", False)
-            if allow_remote:
+            if self._is_remote_server():
                 # Credentialed CORS must not trust every host that shares this port.
                 # SameSite=Strict is a separate cookie attribute, not this check.
                 return self._host_matches_request(h)
@@ -558,7 +584,7 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
     def _is_remote_server(self) -> bool:
         bind_host = getattr(self.server, "bind_host", "127.0.0.1")
         allow_remote = getattr(self.server, "allow_remote", False)
-        return bool(allow_remote or bind_host in ("0.0.0.0", "::", ""))
+        return bool(listener_requires_tls(bind_host, allow_remote))
 
     def _cors_headers(self) -> None:
         origin = self.headers.get("Origin", "").strip() if hasattr(self, "headers") and self.headers else ""
@@ -567,7 +593,7 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Access-Control-Allow-Credentials", "true")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Server-Token, X-Output-Dir, Content-Disposition, Cookie")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Server-Token, X-VCFR-CSRF, X-Output-Dir, Content-Disposition, Cookie")
         self.send_header("Vary", "Origin")
 
     def _validate_request(self) -> bool:
@@ -607,35 +633,13 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
 
         origin = self.headers.get("Origin", "").strip() if hasattr(self, "headers") and self.headers else ""
         if origin:
-            try:
-                if allow_remote:
-                    # allow-remote CORS: reflect only the addressed host
-                    if not self._is_allowed_origin(origin):
-                        self.send_error(403, "Forbidden: invalid Origin header")
-                        return False
-                else:
-                    parsed_origin = urllib.parse.urlparse(origin)
-                    if parsed_origin.hostname and not _is_allowed_host(parsed_origin.hostname):
-                        self.send_error(403, "Forbidden: invalid Origin header")
-                        return False
-            except Exception:
+            if not self._is_allowed_origin(origin):
                 self.send_error(403, "Forbidden: invalid Origin header")
                 return False
 
         referer = self.headers.get("Referer", "").strip() if hasattr(self, "headers") and self.headers else ""
         if referer:
-            try:
-                if allow_remote:
-                    parsed_ref = urllib.parse.urlparse(referer)
-                    if parsed_ref.hostname and not self._is_allowed_origin(referer):
-                        self.send_error(403, "Forbidden: invalid Referer header")
-                        return False
-                else:
-                    parsed_ref = urllib.parse.urlparse(referer)
-                    if parsed_ref.hostname and not _is_allowed_host(parsed_ref.hostname):
-                        self.send_error(403, "Forbidden: invalid Referer header")
-                        return False
-            except Exception:
+            if not self._is_allowed_origin(referer):
                 self.send_error(403, "Forbidden: invalid Referer header")
                 return False
 
@@ -668,9 +672,40 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
             )
             return False
 
-        if not self._is_authenticated():
+        session = self._current_session()
+        if not session:
             self.send_error(403, "Forbidden: invalid or missing authentication session cookie or token")
             return False
+
+        if cmd in _MUTATING_METHODS:
+            # The explicit session header is an API credential. Browser cookie
+            # requests need Origin/Referer and CSRF protection; an API client
+            # that presents the secret header does not rely on an ambient cookie.
+            explicit_token = self.headers.get("X-Server-Token", "").strip() if hasattr(self, "headers") and self.headers else ""
+            if not explicit_token or not secrets.compare_digest(explicit_token, session):
+                if not origin and not referer:
+                    self.send_error(403, "Forbidden: missing Origin or Referer header")
+                    return False
+                csrf_hdr = self.headers.get("X-VCFR-CSRF", "").strip() if hasattr(self, "headers") and self.headers else ""
+                expected_csrf = _csrf_token_for_session(session)
+                if not csrf_hdr or not secrets.compare_digest(csrf_hdr, expected_csrf):
+                    self.send_error(403, "Forbidden: invalid or missing CSRF token")
+                    return False
+            if cmd in ("POST", "PUT", "PATCH"):
+                try:
+                    content_length = int(self.headers.get("Content-Length", "0") or "0")
+                except (ValueError, TypeError):
+                    content_length = 0
+                if content_length > 0:
+                    ctype = (self.headers.get("Content-Type", "") or "").split(";", 1)[0].strip().lower()
+                    clean_path = parsed_path.rstrip("/")
+                    if clean_path in _BINARY_UPLOAD_PATHS:
+                        if ctype and ctype not in _ALLOWED_BINARY_CONTENT_TYPES:
+                            self.send_error(415, "Unsupported Media Type")
+                            return False
+                    elif ctype != "application/json":
+                        self.send_error(415, "Unsupported Media Type: expected application/json")
+                        return False
 
         return True
 
@@ -715,7 +750,13 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
                 self._redirect_strip_token(cookie_hdr)
                 return
             self._send_html(
-                build_app_html(TOOL_VERSION, _COLLECTOR_OK, oem_mode=_OEM_MODE, vdt_available=self.server.vdt_plugin["present"]),
+                build_app_html(
+                    TOOL_VERSION,
+                    _COLLECTOR_OK,
+                    oem_mode=_OEM_MODE,
+                    vdt_available=self.server.vdt_plugin["present"],
+                    csrf_token=_csrf_token_for_session(sess_token),
+                ),
                 extra_headers={"Set-Cookie": cookie_hdr}
             )
 

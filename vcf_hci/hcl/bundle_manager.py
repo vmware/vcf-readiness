@@ -7,6 +7,7 @@ for air-gapped environments.
 import csv
 import glob
 import gzip
+import io
 import json
 import logging
 import os
@@ -15,12 +16,88 @@ import tempfile
 import time
 import urllib.request
 import zipfile
-from typing import Optional
+from typing import Any, List, Optional
 
 logger = logging.getLogger("vcf_assess")
 
 from vcf_hci.constants import LIVE_VSAN_HCL_JSON_URL, TOOL_VERSION
 from vcf_hci.hcl.loader import _apply_hcl_supplements, _apply_io_nics_catalog, sanitize_hcl_entry
+
+MAX_BUNDLE_ZIP_ENTRIES = 1_000
+MAX_BUNDLE_MEMBER_BYTES = 64 * 1024 * 1024
+MAX_BUNDLE_TOTAL_BYTES = 128 * 1024 * 1024
+MAX_BUNDLE_GZIP_BYTES = 64 * 1024 * 1024
+_BUNDLE_CHUNK_BYTES = 65_536
+
+
+class ArchiveLimitError(ValueError):
+    """Raised when an HCL bundle archive or gzip payload exceeds safety limits."""
+
+
+def _read_stream_bounded(stream: Any, max_bytes: int, label: str) -> bytes:
+    chunks: List[bytes] = []
+    total = 0
+    while True:
+        chunk = stream.read(_BUNDLE_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ArchiveLimitError(
+                f"{label} exceeds maximum decompressed size of {max_bytes} bytes"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _gunzip_bytes_bounded(
+    data: bytes,
+    max_bytes: Optional[int] = None,
+    label: str = "gzip payload",
+) -> bytes:
+    limit = MAX_BUNDLE_GZIP_BYTES if max_bytes is None else max_bytes
+    with gzip.GzipFile(fileobj=io.BytesIO(data), mode="rb") as gz:
+        return _read_stream_bounded(gz, limit, label)
+
+
+def _read_zip_member_bounded(
+    zf: zipfile.ZipFile,
+    name: str,
+    budget: List[int],
+    *,
+    max_member_bytes: Optional[int] = None,
+    max_total_bytes: Optional[int] = None,
+) -> bytes:
+    member_cap = MAX_BUNDLE_MEMBER_BYTES if max_member_bytes is None else max_member_bytes
+    total_cap = MAX_BUNDLE_TOTAL_BYTES if max_total_bytes is None else max_total_bytes
+    info = zf.getinfo(name)
+    if info.file_size > member_cap:
+        raise ArchiveLimitError(
+            f"Bundle ZIP member '{name}' exceeds maximum size of {member_cap} bytes"
+        )
+    if budget[0] + info.file_size > total_cap:
+        raise ArchiveLimitError(
+            f"Bundle ZIP total decompressed size exceeds {total_cap} bytes"
+        )
+    chunks: List[bytes] = []
+    member_total = 0
+    with zf.open(info, "r") as stream:
+        while True:
+            chunk = stream.read(_BUNDLE_CHUNK_BYTES)
+            if not chunk:
+                break
+            member_total += len(chunk)
+            if member_total > member_cap:
+                raise ArchiveLimitError(
+                    f"Bundle ZIP member '{name}' exceeds maximum size of {member_cap} bytes"
+                )
+            budget[0] += len(chunk)
+            if budget[0] > total_cap:
+                raise ArchiveLimitError(
+                    f"Bundle ZIP total decompressed size exceeds {total_cap} bytes"
+                )
+            chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def get_hcl_dir() -> str:
@@ -136,10 +213,12 @@ def create_hcl_bundle(output_zip_path: Optional[str] = None) -> str:
             req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"})
             ctx = ssl.create_default_context()
             with urllib.request.urlopen(req, context=ctx, timeout=15) as r:
-                raw_bytes = r.read()
+                raw_bytes = _read_stream_bounded(r, MAX_BUNDLE_GZIP_BYTES, url)
                 if raw_bytes.startswith(b"\x1f\x8b"):
                     try:
-                        raw_bytes = gzip.decompress(raw_bytes)
+                        raw_bytes = _gunzip_bytes_bounded(raw_bytes, label=url)
+                    except ArchiveLimitError:
+                        raise
                     except Exception as ge:
                         logger.debug(f"gzip decompress error on {url}: {ge}")
                 raw_json = raw_bytes
@@ -255,9 +334,20 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
 
     try:
         with zipfile.ZipFile(bundle_zip_path, "r") as z:
-            if "bundle_metadata.json" in z.namelist():
+            namelist = z.namelist()
+            if len(namelist) > MAX_BUNDLE_ZIP_ENTRIES:
+                raise ArchiveLimitError(
+                    f"HCL bundle ZIP exceeds maximum entry count of {MAX_BUNDLE_ZIP_ENTRIES}"
+                )
+            budget = [0]
+
+            if "bundle_metadata.json" in namelist:
                 try:
-                    metadata = json.loads(z.read("bundle_metadata.json").decode("utf-8"))
+                    metadata = json.loads(
+                        _read_zip_member_bounded(z, "bundle_metadata.json", budget).decode("utf-8")
+                    )
+                except ArchiveLimitError:
+                    raise
                 except Exception:
                     pass
 
@@ -278,12 +368,14 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
             metadata["dataset_age_days"] = dataset_age_days
             metadata["bundle_filename"] = os.path.basename(bundle_zip_path)
 
-            if "all.json" in z.namelist():
+            if "all.json" in namelist:
                 try:
-                    raw_bytes = z.read("all.json")
+                    raw_bytes = _read_zip_member_bounded(z, "all.json", budget)
                     if raw_bytes.startswith(b"\x1f\x8b"):
                         try:
-                            raw_bytes = gzip.decompress(raw_bytes)
+                            raw_bytes = _gunzip_bytes_bounded(raw_bytes, label="all.json")
+                        except ArchiveLimitError:
+                            raise
                         except Exception:
                             pass
                     raw_data = json.loads(raw_bytes.decode("utf-8"))
@@ -365,12 +457,14 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
                                 json_hcl["pairs"].setdefault(pair_key, []).append(item)
                                 json_hcl["_pci_pairs"].setdefault(pair_key, []).append(item)
                                 json_hcl[pair_key] = item
+                except ArchiveLimitError:
+                    raise
                 except Exception as e:
                     logger.warning(f"Error parsing all.json from bundle: {e}")
 
-            if "io_nics.json" in z.namelist():
+            if "io_nics.json" in namelist:
                 try:
-                    raw_io_bytes = z.read("io_nics.json")
+                    raw_io_bytes = _read_zip_member_bounded(z, "io_nics.json", budget)
                     io_cat = json.loads(raw_io_bytes.decode("utf-8"))
                     _apply_io_nics_catalog(json_hcl, io_catalog=io_cat)
                     cached_io_path = os.path.join(get_hcl_dir(), "io_nics.json")
@@ -379,6 +473,8 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
                             f_out.write(raw_io_bytes)
                     except Exception:
                         pass
+                except ArchiveLimitError:
+                    raise
                 except Exception as e:
                     logger.warning(f"Error parsing io_nics.json from bundle: {e}")
             else:
@@ -386,25 +482,30 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
 
             from vcf_hci.hcl.memory_tiering_data import MEMBER, packaged_catalog, validate_catalog
             memory_tiering = packaged_catalog()
-            if MEMBER in z.namelist():
+            if MEMBER in namelist:
                 try:
-                    info = z.getinfo(MEMBER)
-                    if info.file_size > 8 * 1024 * 1024:
-                        raise ValueError('Oversized Memory Tiering dataset')
-                    memory_tiering = validate_catalog(json.loads(z.read(MEMBER).decode('utf-8')))
+                    mt_bytes = _read_zip_member_bounded(
+                        z,
+                        MEMBER,
+                        budget,
+                        max_member_bytes=min(8 * 1024 * 1024, MAX_BUNDLE_MEMBER_BYTES),
+                    )
+                    memory_tiering = validate_catalog(json.loads(mt_bytes.decode('utf-8')))
+                except ArchiveLimitError:
+                    raise
                 except (json.JSONDecodeError, UnicodeError, ValueError, KeyError, TypeError) as exc:
                     logger.error('Invalid Memory Tiering dataset in HCL bundle: %s', exc)
                     return {}, {}, {}
             json_hcl['_memory_tiering'] = memory_tiering
             metadata['memory_tiering_fetched_at'] = memory_tiering['fetched_at']
-            metadata['memory_tiering_source'] = 'bundle' if MEMBER in z.namelist() else 'packaged'
+            metadata['memory_tiering_source'] = 'bundle' if MEMBER in namelist else 'packaged'
 
             _apply_hcl_supplements(json_hcl)
 
-            csv_files = [f for f in z.namelist() if f.endswith(".csv")]
+            csv_files = [f for f in namelist if f.endswith(".csv")]
             for csv_name in csv_files:
                 try:
-                    lines = z.read(csv_name).decode("utf-8", errors="ignore").splitlines()
+                    lines = _read_zip_member_bounded(z, csv_name, budget).decode("utf-8", errors="ignore").splitlines()
                     reader = csv.DictReader(lines)
                     for row in reader:
                         model = str(row.get("Model", "")).strip()
@@ -414,12 +515,16 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
                             for t in tier.split("\n"):
                                 if t.strip():
                                     csv_db[model].add(t.strip())
+                except ArchiveLimitError:
+                    raise
                 except Exception as e:
                     logger.warning(f"Error parsing {csv_name} from bundle: {e}")
 
             metadata["json_models_count"] = len(json_hcl)
             metadata["csv_models_count"] = len(csv_db)
 
+    except ArchiveLimitError:
+        raise
     except Exception as e:
         logger.error(f"Failed to open HCL bundle zip {bundle_zip_path}: {e}")
 

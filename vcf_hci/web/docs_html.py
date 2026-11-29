@@ -10,6 +10,7 @@ from typing import Dict
 
 from vcf_hci.branding import FAVICON_DATA_URI, render_nav_brand
 from vcf_hci.constants import TOOL_VERSION
+from vcf_hci.ui_clarity import APPEARANCE_JS, UI_ICONS_JS, appearance_controls_html, replace_ui_icons
 from vcf_hci.web.docs_css import DOCS_CSS
 from vcf_hci.web.docs_js import DOCS_JS
 
@@ -31,8 +32,8 @@ def build_docs_html(initial_doc_id: str = "readme", tool_version: str = TOOL_VER
     docs_json = json.dumps(docs, ensure_ascii=False).replace("</script", "<\\/script")
     initial_doc_id_json = json.dumps(initial_doc_id)
 
-    return f"""<!DOCTYPE html>
-<html lang="en" cds-base-font="16" data-theme="dark">
+    return replace_ui_icons(f"""<!DOCTYPE html>
+<html lang="en" cds-base-font="16" data-theme="dark" cds-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -48,7 +49,7 @@ def build_docs_html(initial_doc_id: str = "readme", tool_version: str = TOOL_VER
   {render_nav_brand("Documentation &amp; Help")}
   <span class="nav-version">v{safe_version}</span>
   <a href="/" class="nav-btn">← Back to Scanner</a>
-  <button class="nav-btn" id="themeToggle">🌙 Dark</button>
+  {appearance_controls_html("docsDensity")}
 </header>
 
 <div class="docs-layout">
@@ -85,13 +86,41 @@ def build_docs_html(initial_doc_id: str = "readme", tool_version: str = TOOL_VER
 </div>
 
 <script>
+{APPEARANCE_JS}
+{UI_ICONS_JS}
 (function() {{
   "use strict";
 
   var DOCS_DATA = {docs_json};
   var currentDocId = {initial_doc_id_json};
 {DOCS_JS}
+  // Keep Clarity cds-theme and appearance controls synchronized with DOCS_JS theme state.
+  var _docsRoot = document.documentElement;
+  var _docsThemeBtn = document.getElementById('themeToggle');
+  function _syncDocsClarityTheme() {{
+    var isDark = _docsRoot.getAttribute('data-theme') === 'dark';
+    if (isDark) _docsRoot.setAttribute('cds-theme', 'dark');
+    else _docsRoot.removeAttribute('cds-theme');
+    if (window.VCFAppearance && _docsThemeBtn) window.VCFAppearance.theme(_docsThemeBtn, isDark);
+  }}
+  _syncDocsClarityTheme();
+  new MutationObserver(_syncDocsClarityTheme).observe(_docsRoot, {{ attributes: true, attributeFilter: ['data-theme'] }});
+  var _docsDensity = document.getElementById('docsDensity');
+  if (_docsDensity && window.VCFAppearance) {{
+    var _d = 'comfortable';
+    try {{ _d = localStorage.getItem('vcf-scanner-density') || _d; }} catch(e) {{}}
+    if (['comfortable', 'compact'].indexOf(_d) < 0) _d = 'comfortable';
+    function _setDocsDensity(val) {{
+      _docsRoot.setAttribute('data-ui-density', val);
+      window.VCFAppearance.density(_docsDensity, val);
+      try {{ localStorage.setItem('vcf-scanner-density', val); }} catch(e) {{}}
+    }}
+    _setDocsDensity(_d);
+    _docsDensity.addEventListener('click', function() {{
+      _setDocsDensity(_docsDensity.value === 'compact' ? 'comfortable' : 'compact');
+    }});
+  }}
 }})();
 </script>
 </body>
-</html>"""
+</html>""")

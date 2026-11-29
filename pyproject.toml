@@ -138,6 +138,7 @@ version = { attr = "vcf_hci.constants.TOOL_VERSION" }
 [tool.setuptools.package-data]
 "vcf_hci._vendor" = ["pyvmomi-9.0.0.0-py3-none-any.whl"]
 "vcf_hci.hcl" = ["io_nics.json"]
+"vcf_hci.web" = ["static/*.js"]
 
 [tool.setuptools.packages.find]
 where = ["."]

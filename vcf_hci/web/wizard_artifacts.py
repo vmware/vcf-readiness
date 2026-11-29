@@ -80,8 +80,8 @@ def save_artifacts(handler: Any) -> None:
         except (ValueError, OSError):
             handler._send_json({'error': 'The selected upstream result is unavailable; open its saved workspace and retry.'}, 409)
             return
-    if snapshot is None and not assessments and upstream_payload is None:
-        handler._send_json({'error': 'Select completed Inventory or MTAT jobs.'}, 400)
+    if snapshot is None and not assessments and upstream_payload is None and not (vdt_requested and vdt_runs):
+        handler._send_json({'error': 'Select completed Inventory, MTAT, or VDT jobs.'}, 400)
         return
     hardware = bool(data.get('scan_id'))
     with _state_lock:
@@ -139,9 +139,25 @@ def save_artifacts(handler: Any) -> None:
                       obfuscated_fleet_report.encode('utf-8'))
                 reconciled_fleet_reports = True
         if assessments:
-            panel = render_mtat_panel(assessments)
+            redfish_for_mtat = results if hardware and results else None
+            raid1_mirroring = bool(data.get('raid1_mirroring', True))
+            panel = render_mtat_panel(
+                assessments,
+                redfish_hosts=redfish_for_mtat,
+                raid1_mirroring=raid1_mirroring,
+            )
             write('mtat_assessment.html', standalone_report(panel).encode('utf-8'), 'MTAT')
-            write('mtat_assessment.zip', mtat_zip(assessments[0], TOOL_VERSION, assessments), 'MTAT')
+            write(
+                'mtat_assessment.zip',
+                mtat_zip(
+                    assessments[0],
+                    TOOL_VERSION,
+                    assessments,
+                    redfish_hosts=redfish_for_mtat,
+                    raid1_mirroring=raid1_mirroring,
+                ),
+                'MTAT',
+            )
         if upstream_payload is not None and upstream_worker is not None:
             calculation = upstream_worker.request('calculate', upstream_payload)
             panel = render_upstream_panel(calculation)

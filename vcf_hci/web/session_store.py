@@ -243,23 +243,8 @@ class _SecretStore:
     def _dpapi_save(d: dict) -> None:
         target_file = _get_dpapi_file()
         try:
-            with open(target_file, "w", encoding="utf-8") as fh:
-                json.dump(d, fh)
-            try:
-                os.chmod(target_file, 0o600)
-            except Exception:
-                pass
-            if sys.platform == "win32" and shutil.which("icacls"):
-                try:
-                    user = os.environ.get("USERNAME", "")
-                    if user:
-                        subprocess.run(
-                            ["icacls", target_file, "/inheritance:r", "/grant:r", f"{user}:(R,W)"],
-                            capture_output=True,
-                            timeout=5,
-                        )
-                except Exception:
-                    pass
+            from vcf_hci.vault.store import _atomic_write_private
+            _atomic_write_private(target_file, json.dumps(d).encode("utf-8"))
         except Exception:
             pass
 

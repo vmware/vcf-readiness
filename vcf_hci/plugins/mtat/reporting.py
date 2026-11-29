@@ -17,6 +17,11 @@ from vcf_hci.plugins.mtat.csv_export import (
     render_vms_history,
 )
 from vcf_hci.plugins.mtat.eligibility import MTAT_32_REASONS
+from vcf_hci.plugins.mtat.hardware_gate import (
+    DEFAULT_RAID1_MIRRORING,
+    MAX_NVME_TIER_GB_PER_HOST,
+    evaluate_cluster_redfish_gate,
+)
 from vcf_hci.plugins.mtat.models import Assessment, HostRow, VmRow
 from vcf_hci.plugins.mtat.numbers import format_number, percent, quantize
 
@@ -235,12 +240,25 @@ def build_qualification_checklist(summary: Mapping[str, Any]) -> list[dict[str, 
     ]
 
 
-def compute_sizing_projections(summary: Mapping[str, Any]) -> dict[str, Any]:
-    """Compute NVMe tier sizing and DRAM reclamation across 25%, 50%, and 100% ratios."""
+def compute_sizing_projections(
+    summary: Mapping[str, Any],
+    *,
+    raid1_mirroring: bool = DEFAULT_RAID1_MIRRORING,
+) -> dict[str, Any]:
+    """Compute NVMe tier sizing and DRAM reclamation across 25%, 50%, and 100% ratios.
+
+    Enforces the 4 TiB (4398.046511104 GB) per-host NVMe memory tiering cap and
+    accounts for RAID-1 mirroring (default ON) for raw physical NVMe capacity.
+    """
     physical_ram_gb = Decimal(str(summary.get("total_physical_ram_gb", 0.0)))
     active_gb = Decimal(str(summary.get("total_active_gb", 0.0)))
     cpu_pct = float(summary.get("cpu_pct", 0.0))
     active_pct = float(summary.get("active_pct", 0.0))
+    connected_hosts = int(summary.get("connected_host_count") or 0)
+    host_rows = summary.get("hosts") or ()
+    hardware_gate = summary.get("hardware_gate") or {}
+    hard_blocked = bool(hardware_gate.get("hard_block"))
+    trimode_advisory = bool(hardware_gate.get("trimode_advisory"))
 
     vm_elig = summary.get("vm_eligibility") or {}
     pinned_gb = Decimal(str(vm_elig.get("mtat_32_dram_only_provisioned_gb", 0.0)))
@@ -250,10 +268,28 @@ def compute_sizing_projections(summary: Mapping[str, Any]) -> dict[str, Any]:
     tierable_dram_dec = max(Decimal(0), physical_ram_gb - pinned_gb)
     headroom_dram_dec = max(Decimal(0), physical_ram_gb - min_dram_dec)
 
+    per_host_rams: list[Decimal] = []
+    for h in host_rows:
+        if isinstance(h, Mapping) and str(h.get("tiering", "")) != "ERROR":
+            ram_val = _to_decimal(h.get("physical_ram_gb"))
+            if ram_val > 0:
+                per_host_rams.append(ram_val)
+
     ratios: dict[str, dict[str, Any]] = {}
     for key, ratio_pct, ratio_label in _RATIO_SPECS:
         ratio_dec = Decimal(ratio_pct) / Decimal(100)
-        rec_nvme_dec = quantize(physical_ram_gb * ratio_dec, 3)
+        uncapped_nvme_dec = quantize(physical_ram_gb * ratio_dec, 3)
+        if per_host_rams:
+            capped_sum = sum(
+                (min(h_ram * ratio_dec, MAX_NVME_TIER_GB_PER_HOST) for h_ram in per_host_rams),
+                Decimal(0),
+            )
+            rec_nvme_dec = quantize(capped_sum, 3)
+        else:
+            host_cap_total = MAX_NVME_TIER_GB_PER_HOST * Decimal(max(1, connected_hosts))
+            rec_nvme_dec = quantize(min(physical_ram_gb * ratio_dec, host_cap_total), 3)
+        cap_applied = rec_nvme_dec < uncapped_nvme_dec
+        raw_nvme_dec = quantize(rec_nvme_dec * (Decimal(2) if raid1_mirroring else Decimal(1)), 3)
         effective_cap_dec = quantize(physical_ram_gb + rec_nvme_dec, 3)
         raw_reclaim_dec = tierable_dram_dec * (ratio_dec / (Decimal(1) + ratio_dec))
         reclaim_dec = quantize(min(raw_reclaim_dec, headroom_dram_dec), 3)
@@ -262,6 +298,10 @@ def compute_sizing_projections(summary: Mapping[str, Any]) -> dict[str, Any]:
         if physical_ram_gb <= 0:
             viable = False
             guidance = "No connected host physical DRAM detected."
+        elif hard_blocked:
+            viable = False
+            reasons = hardware_gate.get("blocked_reasons") or ["Unsupported NVMe hardware detected (hard block)."]
+            guidance = "Hardware gate blocked: " + "; ".join(str(r) for r in reasons)
         elif cpu_pct > 50.0 or active_pct > 50.0:
             viable = False
             guidance = "Review baseline qualification: CPU usage or active memory exceeds the 50% threshold."
@@ -276,11 +316,19 @@ def compute_sizing_projections(summary: Mapping[str, Any]) -> dict[str, Any]:
                 guidance = "Balanced 2:1 DRAM:NVMe default tiering profile recommended for qualified VCF clusters."
             else:
                 guidance = "Aggressive 1:1 DRAM:NVMe tiering profile for low-activity workloads with ample headroom."
+            if trimode_advisory:
+                guidance += " Advisory: Tri-Mode RAID NVMe detected (Supported, Not Recommended)."
+            if cap_applied:
+                guidance += " Per-host 4 TiB (4398.05 GB) NVMe memory tier cap applied."
 
         ratios[key] = {
             "ratio_pct": ratio_pct,
             "ratio_label": ratio_label,
             "recommended_nvme_gb": float(rec_nvme_dec),
+            "raw_nvme_required_gb": float(raw_nvme_dec),
+            "raid1_mirroring": bool(raid1_mirroring),
+            "per_host_nvme_cap_gb": float(MAX_NVME_TIER_GB_PER_HOST),
+            "cap_applied": cap_applied,
             "effective_tiered_capacity_gb": float(effective_cap_dec),
             "reclaimable_dram_gb": float(reclaim_dec),
             "dram_savings_pct": float(savings_pct_dec),
@@ -289,11 +337,24 @@ def compute_sizing_projections(summary: Mapping[str, Any]) -> dict[str, Any]:
             "guidance": guidance,
         }
 
-    return {"ratios": ratios}
-
-
-def _serialize_host_row(row: HostRow) -> dict[str, str]:
     return {
+        "raid1_mirroring": bool(raid1_mirroring),
+        "per_host_nvme_cap_gb": float(MAX_NVME_TIER_GB_PER_HOST),
+        "ratios": ratios,
+    }
+
+
+def _serialize_host_row(
+    row: HostRow,
+    nvme_fallback_gb: Optional[Decimal] = None,
+    host_gate: Optional[Mapping[str, Any]] = None,
+) -> dict[str, Any]:
+    effective_nvme = _to_optional_decimal(row.nvme_gb)
+    nvme_source = "vcenter" if effective_nvme is not None else "unknown"
+    if effective_nvme is None and nvme_fallback_gb is not None:
+        effective_nvme = nvme_fallback_gb
+        nvme_source = "redfish_fallback"
+    out: dict[str, Any] = {
         "cluster": str(row.cluster),
         "host_name": str(row.host_name),
         "tiering": str(row.tiering),
@@ -304,9 +365,13 @@ def _serialize_host_row(row: HostRow) -> dict[str, str]:
         "active_pct": format_number(_to_optional_decimal(row.active_pct), 1),
         "tier_ratio_pct": format_number(_to_optional_decimal(row.tier_ratio_pct), 3),
         "active_avg_gb": format_number(_to_optional_decimal(row.active_avg_gb), 3),
-        "nvme_gb": format_number(_to_optional_decimal(row.nvme_gb), 3),
+        "nvme_gb": format_number(effective_nvme, 3),
+        "nvme_source": nvme_source,
         "missing_metrics": str(row.missing_metrics),
     }
+    if host_gate is not None:
+        out["hardware_gate"] = dict(host_gate)
+    return out
 
 
 def _serialize_vm_row(row: VmRow) -> dict[str, str]:
@@ -324,7 +389,14 @@ def _serialize_vm_row(row: VmRow) -> dict[str, str]:
     }
 
 
-def summarize_assessment(assessment: Assessment, endpoint_label: str = "") -> dict[str, Any]:
+def summarize_assessment(
+    assessment: Assessment,
+    endpoint_label: str = "",
+    *,
+    redfish_hosts: Optional[Sequence[Mapping[str, Any]]] = None,
+    raid1_mirroring: bool = DEFAULT_RAID1_MIRRORING,
+    json_hcl: Optional[dict] = None,
+) -> dict[str, Any]:
     """Compute cluster range summary, qualification checklist, VM eligibility, and sizing."""
     connected_hosts = [row for row in assessment.hosts if _is_connected_host(row)]
     cpu_hosts = [row for row in connected_hosts if "CPU" not in row.missing_metrics] or connected_hosts
@@ -336,6 +408,17 @@ def summarize_assessment(assessment: Assessment, endpoint_label: str = "") -> di
     else:
         cpu_avg_dec = Decimal(0)
         cpu_peak_dec = Decimal(0)
+
+    hardware_gate = evaluate_cluster_redfish_gate(
+        assessment.hosts,
+        redfish_hosts,
+        json_hcl=json_hcl,
+    )
+    fallback_map = {
+        k: Decimal(str(v))
+        for k, v in (hardware_gate.get("nvme_fallback_by_host") or {}).items()
+    }
+    host_gates = hardware_gate.get("host_gates") or {}
 
     total_phys_dec = quantize(sum((_to_decimal(row.physical_ram_gb) for row in connected_hosts), Decimal(0)), 3)
     total_consumed_dec = quantize(sum((_to_decimal(row.consumed_gb) for row in connected_hosts), Decimal(0)), 3)
@@ -351,7 +434,15 @@ def summarize_assessment(assessment: Assessment, endpoint_label: str = "") -> di
         3,
     )
     total_nvme_dec = quantize(
-        sum((_to_decimal(row.nvme_gb) for row in connected_hosts if row.nvme_gb is not None), Decimal(0)),
+        sum(
+            (
+                _to_decimal(row.nvme_gb)
+                if row.nvme_gb is not None
+                else fallback_map.get(row.host_name, Decimal(0))
+                for row in connected_hosts
+            ),
+            Decimal(0),
+        ),
         3,
     )
 
@@ -385,14 +476,22 @@ def summarize_assessment(assessment: Assessment, endpoint_label: str = "") -> di
         "total_active_gb": float(total_active_dec),
         "total_active_avg_gb": float(total_active_avg_dec),
         "total_nvme_gb": float(total_nvme_dec),
+        "hardware_gate": hardware_gate,
         "checklist": [],
         "vm_eligibility": vm_eligibility,
         "sizing": {},
-        "hosts": [_serialize_host_row(row) for row in assessment.hosts],
+        "hosts": [
+            _serialize_host_row(
+                row,
+                nvme_fallback_gb=fallback_map.get(row.host_name),
+                host_gate=host_gates.get(row.host_name),
+            )
+            for row in assessment.hosts
+        ],
         "vms": [_serialize_vm_row(row) for row in assessment.vms],
     }
     summary["checklist"] = build_qualification_checklist(summary)
-    summary["sizing"] = compute_sizing_projections(summary)
+    summary["sizing"] = compute_sizing_projections(summary, raid1_mirroring=raid1_mirroring)
     return summary
 
 
@@ -481,6 +580,10 @@ def render_multi_vms_history(assessments: Sequence[Assessment]) -> str:
 def build_report_payload(
     assessments: Sequence[Assessment],
     endpoint_label: str = "",
+    *,
+    redfish_hosts: Optional[Sequence[Mapping[str, Any]]] = None,
+    raid1_mirroring: bool = DEFAULT_RAID1_MIRRORING,
+    json_hcl: Optional[dict] = None,
 ) -> dict[str, Any]:
     """Build the structured payload['report'] object for status_payload(job)."""
     if not assessments:
@@ -491,7 +594,16 @@ def build_report_payload(
             "ranges": [],
         }
     primary = select_primary_assessment(assessments)
-    range_summaries = [summarize_assessment(item, endpoint_label=endpoint_label) for item in assessments]
+    range_summaries = [
+        summarize_assessment(
+            item,
+            endpoint_label=endpoint_label,
+            redfish_hosts=redfish_hosts,
+            raid1_mirroring=raid1_mirroring,
+            json_hcl=json_hcl,
+        )
+        for item in assessments
+    ]
     primary_summary = next(
         (item for item in range_summaries if item["range_name"] == primary.range_name),
         range_summaries[-1],

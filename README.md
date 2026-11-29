@@ -8,8 +8,8 @@ Experimental VDT integration: see **Help → VDT** in the scanner for installati
 
 - [Python 3.9+](https://python.org)
 - Zero dependencies
-- [Download v9.14.0](https://github.com/vmware/vcf-readiness/releases/tag/9.14.0)
-- [Presentation kit](docs/INFOGRAPHIC.md)
+- [Download v9.15.1b4](https://github.com/vmware/vcf-readiness/releases/tag/9.15.1-beta.4)
+- [User Guide & Reference](docs/USER_GUIDE_REFERENCE.md)
 
 ---
 
@@ -38,17 +38,17 @@ Watch short step-by-step video guides to get up and running, launch on macOS, an
 
 The recommended and verified installation runs directly from source using the Python 3.9+ standard library (zero external dependencies).
 
-[Download the complete source bundle (v9.14.0 ZIP)](https://github.com/vmware/vcf-readiness/releases/download/9.14.0/Distribution-VCF-Readiness.zip)
+[Download the complete source bundle (v9.15.1b4 ZIP)](https://github.com/vmware/vcf-readiness/releases/download/9.15.1-beta.4/Distribution-VCF-Readiness.zip)
 
 *Includes complete source code, web UI, CLI scanner, and offline HCL database. No `pip install` required.*
 
 <details>
 <summary><strong>Alternative: Pre-compiled standalone binaries (unsigned developer builds)</strong></summary>
 
-If Python is not available on your system, standalone executables are provided on the [GitHub Release 9.14.0 page](https://github.com/vmware/vcf-readiness/releases/tag/9.14.0):
+If Python is not available on your system, standalone executables are provided on the [GitHub Release 9.15.1b4 page](https://github.com/vmware/vcf-readiness/releases/tag/9.15.1-beta.4):
 
-- **Windows:** `VCF-Readiness-Web-v9.14.0-win.zip` (extract and double-click the executable; may show Windows SmartScreen notice). The archive includes `Launch-VCF-Readiness-Web.bat` as a shortcut to the executable.
-- **macOS:** `VCF-Readiness-Web-v9.14.0-mac.zip` (contains launcher script; may require Gatekeeper right-click Open override).
+- **Windows:** `VCF-Readiness-Web-v9.15.1b4-win.zip` (extract and double-click the executable; may show Windows SmartScreen notice). The archive includes `Launch-VCF-Readiness-Web.bat` as a shortcut to the executable.
+- **macOS:** `VCF-Readiness-Web-v9.15.1b4-mac.zip` (contains launcher script; may require Gatekeeper right-click Open override).
 
 *Note: These are unsigned community convenience builds. To avoid operating system security prompts, running directly from source with Python 3.9+ is strongly recommended.*
 
@@ -144,7 +144,7 @@ Use **+ Server groups** to tag selected targets without requiring a probe, then 
 
 ## Executive summary and report presentation
 
-After a scan, import, or fleet assembly, choose **Executive summary (PDF)** for a condensed environment brief with CPU support, vSAN ESA readiness, BMC security coverage, and up to ten prioritized action groups. **View executive summary** opens the printable HTML version; **Executive PDF — obfuscated** masks host identifiers for sharing. Fleet summary generation also writes `00_executive_summary.pdf` and `.html` beside the detailed reports.
+Fleet summary generation automatically writes `00_executive_summary.pdf` and `00_executive_summary.html` beside the detailed reports in the scan output folder (and `00_OBFUSCATED_executive_summary.pdf` / `.html` when obfuscated copies are enabled). These condensed environment briefs summarize CPU support, vSAN ESA readiness, BMC security coverage, and up to ten prioritized action groups, and are linked directly from the fleet summary report.
 
 Scanner and HTML reports use Clarity SVG icons by default, including hardware and evidence-based drive-media symbols. Legacy emoji display controls have been retired; old saved preferences cannot disable icons. Collected values, group names, copied paths and CSV/Excel data retain their original text. The executive PDF keeps its text-oriented layout.
 
@@ -360,7 +360,7 @@ The local dataset may be absent or stale. Import an approved offline bundle with
 - [Security architecture](docs/SECURITY_ARCHITECTURE.md)
 - [Credential vault](docs/CREDENTIAL_VAULT.md)
 - [User Guide & Reference](docs/USER_GUIDE_REFERENCE.md)
-- [Customer Infographic](docs/INFOGRAPHIC.md)
+- [Executive Report](docs/EXECUTIVE_REPORT.md)
 - [Contributing](CONTRIBUTING.md)
 - [License](LICENSE.md)
 

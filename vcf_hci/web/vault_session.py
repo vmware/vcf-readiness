@@ -5,7 +5,8 @@ Keeps at most ONE unlocked ``CredentialVault`` in server memory for the local
 Web UI.  OFF unless the user explicitly creates / unlocks a vault from the UI.
 
 * Guarded by a ``threading.Lock`` (the HTTP server is multi-threaded).
-* Remains unlocked until explicit locking or application shutdown.
+* Auto-locks after ``IDLE_LOCK_SECONDS`` of inactivity (default 3600 s; override
+  with ``VCF_VAULT_IDLE_LOCK_SECONDS``, ``0`` disables idle expiry).
 * Secrets are available only to server-side scan consumers through :func:`get`
   and explicit typed plugin resolution through :func:`service_action`.
 """
@@ -18,7 +19,19 @@ from typing import Any, Dict, Optional
 from vcf_hci.vault import DEFAULT_VAULT_PATH, CredentialVault
 from vcf_hci.vault.crypto import cipher_display_name, get_default_cipher, is_aes_available
 
-IDLE_LOCK_SECONDS = 0  # Zero disables idle expiry for the application session.
+
+def _default_idle_lock_seconds() -> int:
+    raw = os.environ.get("VCF_VAULT_IDLE_LOCK_SECONDS", "").strip()
+    if not raw:
+        return 3600
+    try:
+        parsed = int(raw)
+        return parsed if parsed >= 0 else 3600
+    except ValueError:
+        return 3600
+
+
+IDLE_LOCK_SECONDS = _default_idle_lock_seconds()
 
 _lock = threading.Lock()
 _vault: Optional[CredentialVault] = None

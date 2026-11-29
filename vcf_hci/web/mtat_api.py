@@ -116,7 +116,21 @@ def job_id_from(path: str) -> str:
     return ""
 
 
-def status_payload(job: dict) -> dict:
+def _current_redfish_results() -> list[dict[str, Any]]:
+    try:
+        from vcf_hci.web.scan_worker import _state, _state_lock
+        with _state_lock:
+            return list(_state.get("results") or [])
+    except Exception:
+        return []
+
+
+def status_payload(
+    job: dict,
+    *,
+    redfish_hosts: Optional[Sequence[Any]] = None,
+    raid1_mirroring: Optional[bool] = None,
+) -> dict:
     payload: dict[str, Any] = {
         "id": job["id"],
         "lifecycle": "experimental",
@@ -145,9 +159,12 @@ def status_payload(job: dict) -> dict:
         if not assessments and isinstance(job.get("assessment"), Assessment):
             assessments = (job["assessment"],)
         if assessments:
+            mirror_flag = bool(job.get("raid1_mirroring", True)) if raid1_mirroring is None else bool(raid1_mirroring)
             payload["report"] = build_report_payload(
                 assessments,
                 endpoint_label=str(job.get("endpoint_label") or ""),
+                redfish_hosts=redfish_hosts,
+                raid1_mirroring=mirror_flag,
             )
     return payload
 
@@ -156,6 +173,9 @@ def export_zip(
     assessment: Assessment,
     product_version: str,
     assessments: Optional[Sequence[Assessment]] = None,
+    *,
+    redfish_hosts: Optional[Sequence[Any]] = None,
+    raid1_mirroring: bool = True,
 ) -> bytes:
     all_assessments = tuple(assessments) if assessments else (assessment,)
     manifest = json.dumps(build_manifest(assessment, product_version), sort_keys=True, indent=2).encode("utf-8")
@@ -175,8 +195,14 @@ def export_zip(
         "hosts_history.csv": hosts_history_csv.encode("utf-8"),
         "vms_history.csv": vms_history_csv.encode("utf-8"),
         "manifest.json": manifest,
-        "report.html": standalone_report(render_mtat_panel(all_assessments)).encode("utf-8"),
-        "assessment.json": json.dumps(build_report_payload(all_assessments), indent=2, allow_nan=False).encode("utf-8"),
+        "report.html": standalone_report(
+            render_mtat_panel(all_assessments, redfish_hosts=redfish_hosts, raid1_mirroring=raid1_mirroring)
+        ).encode("utf-8"),
+        "assessment.json": json.dumps(
+            build_report_payload(all_assessments, redfish_hosts=redfish_hosts, raid1_mirroring=raid1_mirroring),
+            indent=2,
+            allow_nan=False,
+        ).encode("utf-8"),
         "matrix.csv": render_matrix_csv(all_assessments).encode("utf-8"),
     }
     buffer = BytesIO()
@@ -476,6 +502,12 @@ class MtatApiMixin(_ApiMixinBase):
             self._cleanup(None, temp_path)
             self._send_json({"error": "The request was rejected."}, 400, extra_headers=_NO_STORE)
             return
+        raid1_mirroring = data.get("raid1_mirroring", True)
+        if not isinstance(raid1_mirroring, bool):
+            self._cleanup(None, temp_path)
+            request.password._value = ""
+            self._send_json({"error": "raid1_mirroring must be boolean."}, 400, extra_headers=_NO_STORE)
+            return
         endpoint_label = sanitize_endpoint_label(endpoint, request.source_kind)
         job = {
             "id": uuid.uuid4().hex,
@@ -488,6 +520,7 @@ class MtatApiMixin(_ApiMixinBase):
             "assessment": None,
             "assessments": (),
             "endpoint_label": endpoint_label,
+            "raid1_mirroring": raid1_mirroring,
         }
         with self.server.mtat_lock:
             current = self.server.mtat_job.get(session)
@@ -608,8 +641,13 @@ class MtatApiMixin(_ApiMixinBase):
         if job is None:
             return
         suffix = path[len(_JOB_PREFIX) + len(job_id):]
+        redfish_hosts = _current_redfish_results() or None
+        raid1_mirroring = bool(job.get("raid1_mirroring", True))
         if suffix in ("", "/"):
-            self._send_json(status_payload(job), extra_headers=_NO_STORE)
+            self._send_json(
+                status_payload(job, redfish_hosts=redfish_hosts, raid1_mirroring=raid1_mirroring),
+                extra_headers=_NO_STORE,
+            )
             return
         if job.get("stage") != "done" or not isinstance(job.get("assessment"), Assessment):
             self._send_json({"error": "The result is not ready."}, 409, extra_headers=_NO_STORE)
@@ -620,10 +658,22 @@ class MtatApiMixin(_ApiMixinBase):
         if suffix in ("/report.html", "/export.zip"):
             try:
                 if suffix == "/report.html":
-                    content = standalone_report(render_mtat_panel(assessments)).encode("utf-8")
+                    content = standalone_report(
+                        render_mtat_panel(
+                            assessments,
+                            redfish_hosts=redfish_hosts,
+                            raid1_mirroring=raid1_mirroring,
+                        )
+                    ).encode("utf-8")
                     content_type, filename = "text/html; charset=utf-8", "experimental-mtat-report.html"
                 else:
-                    content = export_zip(assessment, TOOL_VERSION, assessments)
+                    content = export_zip(
+                        assessment,
+                        TOOL_VERSION,
+                        assessments,
+                        redfish_hosts=redfish_hosts,
+                        raid1_mirroring=raid1_mirroring,
+                    )
                     content_type, filename = "application/zip", "experimental-mtat-export.zip"
             except Exception:
                 logger.exception("MTAT export generation failed")
