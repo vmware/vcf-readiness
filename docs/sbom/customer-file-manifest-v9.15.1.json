@@ -1,8 +1,8 @@
 {
   "scope": "sanitized-source-snapshot",
   "version": "9.15.1",
-  "generated_at": "2026-12-03T04:57:14Z",
-  "inventory_sha256": "2ac1245197ba6e55be39cbc86952e8ac55a2c067c06dbcd26052584689975006",
+  "generated_at": "2026-12-03T05:01:08Z",
+  "inventory_sha256": "544d899a5750bc04a656f68793cc3f9ddb184c3ef80dced3c2fb9c9f5f408a4e",
   "exclusions": [
     ".git",
     "__pycache__",
@@ -2645,9 +2645,9 @@
     },
     {
       "path": "vcf_hci/web/static/mtat.js",
-      "sha256": "bb2cee1c94108befb319a0fa5a7fd060f2dc7f9521d8e76ca2bd3630bceb2bcb",
-      "sha1": "c47cfe9344399ef8af5f5f9ddd064123bf425809",
-      "size": 46850
+      "sha256": "e2ee04c4b756b745352213a2f74aed517e5346bffda40adb7ee197ebaacd7635",
+      "sha1": "68afe9f0edd3ff2db12062fcfc71b902026719ef",
+      "size": 47033
     },
     {
       "path": "vcf_hci/web/static/mtat_tco.js",
@@ -2663,9 +2663,9 @@
     },
     {
       "path": "vcf_hci/web/static/plugin_credentials.js",
-      "sha256": "2fc36fe709c2c313aecce3d243a2e6cb14c617f15d7ec539395bccd9143d9c28",
-      "sha1": "fd92582af1d5413eae22b3b0f9b5514cbec19612",
-      "size": 16749
+      "sha256": "83fd4a2703be4c1f9a40799d24c906d20bdb99b9555050ca7f77ae41a0acc4f9",
+      "sha1": "a004e2f3f0025fea0ae229f0adffae0a0eb9ed2b",
+      "size": 16805
     },
     {
       "path": "vcf_hci/web/static/plugins.js",

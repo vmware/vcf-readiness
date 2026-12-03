@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:5601ee71-3840-4d03-9f47-026de81a5f57",
+  "serialNumber": "urn:uuid:a988aac7-bca2-46c1-a804-f7062dfaa4e8",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-03T04:57:14Z",
+    "timestamp": "2026-12-03T05:01:08Z",
     "tools": [
       {
         "vendor": "Broadcom / VMware",
@@ -31,7 +31,7 @@
     "properties": [
       {
         "name": "vcfr:source-inventory-sha256",
-        "value": "2ac1245197ba6e55be39cbc86952e8ac55a2c067c06dbcd26052584689975006"
+        "value": "544d899a5750bc04a656f68793cc3f9ddb184c3ef80dced3c2fb9c9f5f408a4e"
       }
     ]
   },
@@ -4973,7 +4973,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bb2cee1c94108befb319a0fa5a7fd060f2dc7f9521d8e76ca2bd3630bceb2bcb"
+          "content": "e2ee04c4b756b745352213a2f74aed517e5346bffda40adb7ee197ebaacd7635"
         }
       ]
     },
@@ -5006,7 +5006,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2fc36fe709c2c313aecce3d243a2e6cb14c617f15d7ec539395bccd9143d9c28"
+          "content": "83fd4a2703be4c1f9a40799d24c906d20bdb99b9555050ca7f77ae41a0acc4f9"
         }
       ]
     },

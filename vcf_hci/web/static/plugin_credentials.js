@@ -22,13 +22,14 @@ var pluginCredentials = (function () {
   }
   function selected(w) { return entries.find(function(e) { return e.id === w.select.value && e.kind === kind(w) && roleOk(w, e); }); }
   function sync(w) {
-    var use = w.toggle.checked && !workbook(w), record = use ? selected(w) : null;
+    var usingWorkbook = workbook(w);
+    var use = w.toggle.checked && !usingWorkbook, record = use ? selected(w) : null;
     w.fields.hidden = !use; w.toggle.setAttribute('aria-expanded',String(use));
     w.select.disabled = !use || !entries.some(function(e) { return e.kind === kind(w) && roleOk(w, e); });
     w.select.required = use;
     ['endpoint','username','password','port'].forEach(function(key) {
       var input = el(w.root.dataset[key]); if (!input) return;
-      var group = input.closest('.clr-form-group'); if (group) group.hidden = use;
+      var group = input.closest('.clr-form-group'); if (group) group.hidden = use || usingWorkbook;
       input.disabled = use;
     });
     if (use) {

@@ -189,7 +189,11 @@
     var vcenter = source.value === "vcenter";
     var workbook = source.value === "operations-xlsx";
     document.getElementById("mtatWorkbookSection").hidden = !workbook;
-    ["mtatEndpointGroup", "mtatUsernameGroup", "mtatPasswordGroup"].forEach(function (id) { document.getElementById(id).hidden = workbook; });
+    var savedCredentials = document.getElementById("mtatUseSaved");
+    var hideManualCredentials = workbook || (savedCredentials && savedCredentials.checked);
+    ["mtatEndpointGroup", "mtatUsernameGroup", "mtatPasswordGroup"].forEach(function (id) {
+      document.getElementById(id).hidden = hideManualCredentials;
+    });
     document.getElementById("mtatVerifyTls").closest(".clr-check-row").hidden = workbook;
     var checkedSpecs = getCheckedRangeSpecs();
     var onlyRealtime = vcenter && (multiRangeMode ? (checkedSpecs.length === 1 && checkedSpecs[0].key === "realtime") : historyRange.value === "realtime");
