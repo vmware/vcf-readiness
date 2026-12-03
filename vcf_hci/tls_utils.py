@@ -595,6 +595,11 @@ class MetadataPinnedHTTPSHandler(urllib.request.HTTPSHandler):
         return MetadataPinnedHTTPSConnection(host, timeout=timeout, **kwargs)
 
 
+def _direct_proxy_handler() -> urllib.request.ProxyHandler:
+    """Return a ProxyHandler that ignores HTTP(S)_PROXY for direct BMC access."""
+    return urllib.request.ProxyHandler({})
+
+
 def build_bmc_opener(
     ssl_context: Optional[ssl.SSLContext] = None,
     pinned_thumbprints: Optional[Dict[str, str]] = None,
@@ -604,7 +609,11 @@ def build_bmc_opener(
     Redirects stay on the same host. The Host header and TLS SNI stay the
     name in the URL. The TCP peer is the literal from resolve_pinned_addresses.
     """
-    handlers = [SameHostRedirectHandler(), MetadataPinnedHTTPHandler()]
+    # ProxyHandler({}) first: BMC probes dial the BMC directly. Without it,
+    # urllib.request.build_opener() injects a default ProxyHandler that honours
+    # HTTP_PROXY/HTTPS_PROXY, so a workstation proxy can reject direct BMC
+    # probes and silently push create_collector() to GenericCollector.
+    handlers = [_direct_proxy_handler(), SameHostRedirectHandler(), MetadataPinnedHTTPHandler()]
     if pinned_thumbprints:
         handlers.append(
             PinnedThumbprintHTTPSHandler(
@@ -627,7 +636,7 @@ def build_pinned_opener(
         context=ssl_context,
     )
     return urllib.request.build_opener(
-        SameHostRedirectHandler(), MetadataPinnedHTTPHandler(), handler
+        _direct_proxy_handler(), SameHostRedirectHandler(), MetadataPinnedHTTPHandler(), handler
     )
 
 

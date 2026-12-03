@@ -82,6 +82,121 @@ def _safe_num(val, cast=float):
     return None
 
 
+_THERMAL_SUMMARY_KEYS = ("Exhaust", "Intake", "Internal", "Ambient")
+
+
+def thermal_metrics_temperatures(doc: Any) -> list:
+    """Flatten a Redfish ThermalMetrics singleton into Temperatures[]-style dicts.
+
+    ThermalMetrics (ThermalSubsystem/ThermalMetrics) is a singleton resource,
+    not a collection: readings live in TemperatureReadingsCelsius[] and the
+    TemperatureSummaryCelsius object. Summary values are used only when no
+    per-sensor readings are present.
+    """
+    if not isinstance(doc, dict):
+        return []
+    out = []
+    readings = doc.get("TemperatureReadingsCelsius")
+    if isinstance(readings, list):
+        for idx, entry in enumerate(readings):
+            if not isinstance(entry, dict) or entry.get("Reading") is None:
+                continue
+            src = str(entry.get("DataSourceUri") or "").rstrip("/")
+            name = str(entry.get("DeviceName") or "").strip() or (src.rsplit("/", 1)[-1] if src else "")
+            out.append({
+                "Name": name or f"Temperature {idx + 1}",
+                "ReadingCelsius": entry.get("Reading"),
+                "PhysicalContext": entry.get("PhysicalContext"),
+                "Status": {"State": "Enabled"},
+            })
+    if not out:
+        summary = doc.get("TemperatureSummaryCelsius")
+        if isinstance(summary, dict):
+            for key in _THERMAL_SUMMARY_KEYS:
+                item = summary.get(key)
+                if isinstance(item, dict) and item.get("Reading") is not None:
+                    out.append({
+                        "Name": f"{key} Temperature",
+                        "ReadingCelsius": item.get("Reading"),
+                        "Status": {"State": "Enabled"},
+                    })
+    return out
+
+
+def _reading_of(obj: Any) -> Any:
+    """Return obj["Reading"] for a Redfish SensorExcerpt dict, else None."""
+    if isinstance(obj, dict):
+        return obj.get("Reading")
+    return None
+
+
+def _pump_record(item: dict) -> dict:
+    status = item.get("Status") if isinstance(item.get("Status"), dict) else {}
+    health = status.get("Health")
+    return {
+        "name": str(item.get("Name") or item.get("Id") or "Pump").strip(),
+        "pump_type": str(item.get("PumpType") or "").strip(),
+        "speed_percent": _safe_num(_reading_of(item.get("PumpSpeedPercent")), float),
+        "health": str(health).strip() if health not in (None, "") else "",
+        "state": str(status.get("State") or "").strip(),
+        "manufacturer": str(item.get("Manufacturer") or "").strip(),
+        "model": str(item.get("Model") or "").strip(),
+        "part_number": str(item.get("PartNumber") or "").strip(),
+        "serial_number": str(item.get("SerialNumber") or "").strip(),
+    }
+
+
+def _coolant_connector_record(item: dict) -> dict:
+    status = item.get("Status") if isinstance(item.get("Status"), dict) else {}
+    coolant = item.get("Coolant") if isinstance(item.get("Coolant"), dict) else {}
+    health = status.get("Health")
+    return {
+        "name": str(item.get("Name") or item.get("Id") or "Coolant Connector").strip(),
+        "connector_type": str(item.get("CoolantConnectorType") or "").strip(),
+        "coolant_type": str(coolant.get("CoolantType") or "").strip(),
+        "flow_lpm": _safe_num(_reading_of(item.get("FlowLitersPerMinute")), float),
+        "supply_temp_celsius": _safe_num(_reading_of(item.get("SupplyTemperatureCelsius")), float),
+        "return_temp_celsius": _safe_num(_reading_of(item.get("ReturnTemperatureCelsius")), float),
+        "delta_pressure_kpa": _safe_num(_reading_of(item.get("DeltaPressurekPa")), float),
+        "health": str(health).strip() if health not in (None, "") else "",
+        "state": str(status.get("State") or "").strip(),
+    }
+
+
+_PERCENT_UNITS = ("percent", "%")
+
+
+def _fan_speed(fan: dict) -> Tuple[Optional[int], Optional[float]]:
+    """Return (rpm, percent) for a legacy Thermal.Fans[] entry or a Fan resource.
+
+    Legacy Thermal fans carry Reading + ReadingUnits ("RPM" or "Percent"; iLO
+    reports Percent). Fan.v1_x carries SpeedPercent {Reading (%), SpeedRPM}.
+    A percentage is never reported as RPM.
+    """
+    rpm: Optional[int] = None
+    pct: Optional[float] = None
+    units = str(fan.get("ReadingUnits") or "").strip().lower()
+    reading = fan.get("Reading")
+    if reading is not None:
+        if units in _PERCENT_UNITS:
+            pct = _safe_num(reading, float)
+        else:
+            rpm = _safe_num(reading, int)
+    if rpm is None:
+        rpm = _safe_num(fan.get("ReadingRPM"), int)
+    if rpm is None:
+        rpm = _safe_num(fan.get("SpeedRPM"), int)
+    speed = fan.get("SpeedPercent")
+    if isinstance(speed, dict):
+        if pct is None:
+            pct = _safe_num(speed.get("Reading"), float)
+        if rpm is None:
+            rpm = _safe_num(speed.get("SpeedRPM"), int)
+    elif speed is not None and pct is None:
+        pct = _safe_num(speed, float)
+    return rpm, pct
+
+
 class _PowerMixin(_CollectorBase):
     def collect_assembly_inventory(self) -> list:
         """Bounded FRU inventory from Chassis.Assembly when that link is present.
@@ -427,6 +542,8 @@ class _PowerMixin(_CollectorBase):
 
         temperatures_raw = thermal.get("Temperatures", [])
         fans_raw = thermal.get("Fans", [])
+        pumps: list = []
+        coolant_connectors: list = []
 
         # ── Fallback to Redfish 2020.4+ ThermalSubsystem if legacy Thermal empty ────
         if not temperatures_raw and not fans_raw and not getattr(self, "lean_mode", False):
@@ -468,8 +585,8 @@ class _PowerMixin(_CollectorBase):
                             else:
                                 fans_raw.append(f_entry)
 
-                # Fetch Temperatures / Sensors
-                temps_ref = tsub.get("Temperatures") or tsub.get("ThermalMetrics")
+                # Fetch Temperatures (non-standard collection link some BMCs expose)
+                temps_ref = tsub.get("Temperatures")
                 if isinstance(temps_ref, dict) and temps_ref.get("@odata.id"):
                     t_members = self._get_members(temps_ref.get("@odata.id"))
                     for tm in t_members:
@@ -492,6 +609,27 @@ class _PowerMixin(_CollectorBase):
                             else:
                                 temperatures_raw.append(t_entry)
 
+                # Standard ThermalMetrics is a singleton (TemperatureReadingsCelsius[] /
+                # TemperatureSummaryCelsius), not a collection: never _get_members() it.
+                if not temperatures_raw:
+                    tm_ref = tsub.get("ThermalMetrics")
+                    tm_doc: Any = {}
+                    if isinstance(tm_ref, dict):
+                        if "TemperatureReadingsCelsius" in tm_ref or "TemperatureSummaryCelsius" in tm_ref:
+                            tm_doc = tm_ref
+                        elif tm_ref.get("@odata.id"):
+                            tm_doc = self._get(tm_ref["@odata.id"]) or {}
+                    if isinstance(tm_doc, dict) and not tm_doc.get("error"):
+                        temperatures_raw.extend(thermal_metrics_temperatures(tm_doc))
+
+                # Liquid cooling (Redfish 2022.2+): Pumps and CoolantConnectors.
+                for ref_key, sink, builder in (
+                    ("Pumps", pumps, _pump_record),
+                    ("CoolantConnectors", coolant_connectors, _coolant_connector_record),
+                ):
+                    for item in self._thermal_subsystem_members(tsub.get(ref_key)):
+                        sink.append(builder(item))
+
             # Check Sensors collection at Chassis level if still no temperatures
             if not temperatures_raw:
                 sensors_coll = self._get(f"{self.chassis_uri}/Sensors") or {}
@@ -504,7 +642,12 @@ class _PowerMixin(_CollectorBase):
                                 s_item = self._get(s_uri) or {}
                                 if s_item and not s_item.get("error"):
                                     stype = str(s_item.get("ReadingType") or s_item.get("SensorType") or "").lower()
-                                    if "temperature" in stype or s_item.get("ReadingCelsius") is not None:
+                                    sunits = str(s_item.get("ReadingUnits") or "").strip().lower()
+                                    if (
+                                        "temperature" in stype
+                                        or sunits in ("cel", "degc")
+                                        or s_item.get("ReadingCelsius") is not None
+                                    ):
                                         temperatures_raw.append(s_item)
 
             # Check EnvironmentMetrics for ambient temperature if still empty
@@ -599,14 +742,12 @@ class _PowerMixin(_CollectorBase):
             raw_health = fan_status.get("Health")
             fan_health = str(raw_health).strip() if raw_health not in (None, "") else ""
             fan_state = str(fan_status.get("State") or "").strip()
-            raw_rpm = fan.get("Reading") if fan.get("Reading") is not None else fan.get("ReadingRPM")
-            if raw_rpm is None:
-                raw_rpm = fan.get("SpeedRPM")
-            rpm_num = _safe_num(raw_rpm, int)
+            rpm_num, pct_num = _fan_speed(fan)
             fan_name = fan.get("Name") or fan.get("MemberId", "Fan")
             record = {
                 "name": fan_name,
                 "reading_rpm": rpm_num if rpm_num is not None else "N/A",
+                "reading_percent": pct_num,
                 "health": fan_health,
                 "state": fan_state,
                 "manufacturer": str(fan.get("Manufacturer") or "").strip(),
@@ -621,10 +762,12 @@ class _PowerMixin(_CollectorBase):
             if fan_state not in ("Enabled", ""):
                 continue
             unhealthy = bool(fan_health) and fan_health not in ("OK", "Ok")
-            if unhealthy or (rpm_num is not None and rpm_num == 0):
+            stopped = (rpm_num is not None and rpm_num == 0) or (rpm_num is None and pct_num is not None and pct_num == 0)
+            if unhealthy or stopped:
                 fan_faults.append({
                     "name": fan_name,
                     "reading_rpm": record["reading_rpm"],
+                    "reading_percent": pct_num,
                     "health": fan_health or "Unknown",
                 })
         return {
@@ -634,7 +777,30 @@ class _PowerMixin(_CollectorBase):
             "sensors": sensors,
             "fans": fans,
             "fan_faults": fan_faults,
+            "pumps": pumps,
+            "coolant_connectors": coolant_connectors,
         }
+
+    def _thermal_subsystem_members(self, ref: Any) -> list:
+        """Resolve a ThermalSubsystem collection link (or inline list) to member dicts."""
+        if isinstance(ref, dict) and ref.get("@odata.id"):
+            members = self._get_members(ref.get("@odata.id"))
+        elif isinstance(ref, list):
+            members = ref
+        else:
+            return []
+        out = []
+        for m in members or []:
+            if not isinstance(m, dict):
+                continue
+            m_uri = m.get("@odata.id")
+            if m_uri and len(m) <= 2:
+                item = self._get(m_uri) or {}
+                if isinstance(item, dict) and item and not item.get("error"):
+                    out.append(item)
+            elif m:
+                out.append(m)
+        return out
 
 
 _ASSEMBLY_MEMBER_CAP = 16

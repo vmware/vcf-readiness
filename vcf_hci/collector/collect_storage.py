@@ -986,6 +986,17 @@ class _StorageMixin(_CollectorBase):
         for extra in self.oem_storage_endpoints():
             if extra and extra not in primary_eps:
                 primary_eps.append(extra)
+        # Service-level /redfish/v1/Storage (NVMe-oF JBOF, Swordfish, OpenBMC).
+        # Only used when the ServiceRoot advertises it and nothing was found
+        # under the system (see the ordered_uris check in the loop below).
+        root_storage_ep = ""
+        svc_root = getattr(self, "_service_root", None)
+        if isinstance(svc_root, dict):
+            root_storage_ref = svc_root.get("Storage")
+            if isinstance(root_storage_ref, dict) and root_storage_ref.get("@odata.id"):
+                root_storage_ep = str(root_storage_ref["@odata.id"]).rstrip("/")
+                if root_storage_ep not in primary_eps:
+                    primary_eps.append(root_storage_ep)
 
         unsupported_endpoints = getattr(self, "_unsupported_expand_endpoints", None)
         if unsupported_endpoints is None:
@@ -993,7 +1004,10 @@ class _StorageMixin(_CollectorBase):
             unsupported_endpoints = self._unsupported_expand_endpoints
 
         for ep in primary_eps:
-            if not self.sys_uri:
+            if root_storage_ep and ep == root_storage_ep:
+                if ordered_uris:
+                    continue
+            elif not self.sys_uri:
                 continue
             if "/SimpleStorage" in ep and ordered_uris:
                 if any(self._get(u) is not None for u in ordered_uris):
@@ -1416,7 +1430,7 @@ class _StorageMixin(_CollectorBase):
         vol_drive_ids: set,
         has_lv: bool,
         pcie_cache: Optional[list],
-    ) -> list:
+    ) -> Tuple[list, set]:
         """Fetch unexpanded drive resources concurrently and parse/deduplicate them."""
         drive_jsons = []
         drives_to_fetch = []
@@ -1489,6 +1503,7 @@ class _StorageMixin(_CollectorBase):
                 sc_by_port[sc_nm] = sc_item
 
         parsed_drives = []
+        serialless_drive_uris: set = set()
         ctrl_seen_drive_sns: set = set()
         ctrl_seen_drive_ids: set = set()
         for dr_data in drive_jsons:
@@ -1546,8 +1561,10 @@ class _StorageMixin(_CollectorBase):
                 ctrl_seen_drive_ids.add(p_id)
             parsed["controller_name"] = drv_ctrl_name
             parsed_drives.append(parsed)
+            if dr_uri and parsed.get("populated", True) and p_sn in ("", "UNKNOWN", "NONE", "N/A", "NOT AVAILABLE"):
+                serialless_drive_uris.add(dr_uri)
 
-        return parsed_drives
+        return parsed_drives, serialless_drive_uris
 
     def _append_synthetic_empty_bays(self, storage_data: list) -> None:
         """Append globalized synthetic empty bay records when enclosure slot counts exceed populated drives."""
@@ -1679,6 +1696,7 @@ class _StorageMixin(_CollectorBase):
         seen_ctrl_serials: set = set()
         seen_ctrl_pci_quads: set = set()
         seen_drive_serials: set = set()
+        seen_drive_uris: set = set()
 
         for uri in ordered_uris:
             ctrl = self._get(uri)
@@ -1723,9 +1741,15 @@ class _StorageMixin(_CollectorBase):
                 ctrl_pci = match_firmware_inventory_pci(ctrl_name or ctrl_model, get_fn=self._get)
 
             ctrl_pci_quad = ctrl_pci.get("pci_quad") or ""
-            if ctrl_pci_quad and ctrl_pci_quad not in ("N/A", "0000:0000:0000:0000") and ctrl_pci_quad in seen_ctrl_pci_quads:
-                logger.debug("Skipping duplicate storage controller by PCI quad %s (ID: %s)", ctrl_pci_quad, ctrl_id)
-                continue
+            # A repeated PCI quad alone is not proof of a duplicate view: distinct
+            # Storage resources (e.g. DGX E1S_1..8 / NVME0..1 on XD690) can report
+            # the same controller PCI IDs while owning different drives. Decide
+            # after the drives are parsed (see pci_quad_dup below).
+            pci_quad_dup = bool(
+                ctrl_pci_quad
+                and ctrl_pci_quad not in ("N/A", "0000:0000:0000:0000")
+                and ctrl_pci_quad in seen_ctrl_pci_quads
+            )
 
             volumes_list, vol_drive_uris, vol_drive_ids, has_lv = self._collect_controller_volumes(
                 ctrl, ctrl_id, ctrl_name, vols, hpe_ld
@@ -1733,6 +1757,10 @@ class _StorageMixin(_CollectorBase):
             bbu_info = self._parse_controller_bbu(ctrl)
             ctrl_pcie_errs, ctrl_port_metrics = self._collect_ctrl_port_pcie_errors(ctrl, sc_candidates)
 
+            parsed_drives, ctrl_drive_uris = self._fetch_and_parse_controller_drives(
+                ctrl_id, ctrl_name, drive_items, sc_candidates, ctrl_pcie,
+                vol_drive_uris, vol_drive_ids, has_lv, pcie_cache,
+            )
             ctrl_info = {
                 "id":                  ctrl_id,
                 "name":                ctrl_name,
@@ -1752,10 +1780,7 @@ class _StorageMixin(_CollectorBase):
                 "pcie_errors":         ctrl_pcie_errs,
                 "port_metrics":        ctrl_port_metrics,
                 "enclosures":          enclosures,
-                "drives":              self._fetch_and_parse_controller_drives(
-                    ctrl_id, ctrl_name, drive_items, sc_candidates, ctrl_pcie,
-                    vol_drive_uris, vol_drive_ids, has_lv, pcie_cache,
-                ),
+                "drives":              parsed_drives,
                 "is_boot_ctrl":        any(
                     k in ctrl_id.upper() or k in ctrl_name.upper()
                     for k in self._BOOT_CTRL_KEYWORDS
@@ -1774,24 +1799,25 @@ class _StorageMixin(_CollectorBase):
             ):
                 ctrl_info["is_boot_ctrl"] = True
 
+            ctrl_drive_sns = {
+                str(drive.get("serial_number") or "").strip().upper()
+                for drive in pop_ctrl_drives
+            } - {"", "UNKNOWN", "NONE", "N/A", "NOT AVAILABLE"}
+            has_new_drives = bool(
+                ctrl_drive_sns - seen_drive_serials or ctrl_drive_uris - seen_drive_uris
+            )
+            if (pci_quad_dup or ctrl_drive_sns) and not has_new_drives:
+                logger.debug("Skipping duplicate storage controller %s (ID: %s)", ctrl_name, ctrl_id)
+                continue
+
             seen_ctrl_ids.add(ctrl_id)
             if ctrl_sn:
                 seen_ctrl_serials.add(ctrl_sn)
             if ctrl_pci_quad and ctrl_pci_quad not in ("N/A", "0000:0000:0000:0000"):
                 seen_ctrl_pci_quads.add(ctrl_pci_quad)
 
-            ctrl_drive_sns = {
-                d.get("serial_number")
-                for d in ctrl_info["drives"]
-                if d.get("populated", True) and d.get("serial_number")
-            }
-            if ctrl_drive_sns and ctrl_drive_sns.issubset(seen_drive_serials):
-                logger.debug(
-                    "Skipping duplicate storage controller %s (ID: %s) — all attached drives (%s) already processed",
-                    ctrl_name, ctrl_id, ctrl_drive_sns,
-                )
-                continue
             seen_drive_serials.update(ctrl_drive_sns)
+            seen_drive_uris.update(ctrl_drive_uris)
 
             split_controllers = self._disaggregate_storage_controller(
                 ctrl_info, sc_candidates=sc_candidates, pcie_cache=pcie_cache

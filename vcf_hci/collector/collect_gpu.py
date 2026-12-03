@@ -240,12 +240,34 @@ class _GPUMixin(_CollectorBase):
         self._pcie_inventory_partial = None
         pcie_list = []
         seen_ids: set = set()
+        seen_fingerprints: dict = {}
 
         def _append_dev(dev: dict) -> None:
-            dev_id = dev.get("Id") or dev.get("@odata.id", "")
-            if dev_id in seen_ids:
+            # Key by @odata.id: "Id" is only unique within its parent collection
+            # (CXL mockups expose Chassis/CXLType{1,2,3}/PCIeDevices/1, all Id "1").
+            dev_uri = str(dev.get("@odata.id") or "").rstrip("/")
+            dev_key = dev_uri or str(dev.get("Id") or "")
+            if dev_key in seen_ids:
                 return
-            seen_ids.add(dev_id)
+            # The same physical device mirrored under /Systems/... and /Chassis/...
+            # keeps one entry: identical identity fields plus either a serial
+            # number or a different top-level collection.
+            fingerprint = (
+                str(dev.get("Id") or ""),
+                str(dev.get("Name") or ""),
+                str(dev.get("Manufacturer") or ""),
+                str(dev.get("Model") or ""),
+                str(dev.get("SerialNumber") or ""),
+                str(dev.get("PartNumber") or ""),
+            )
+            uri_parts = [p for p in dev_uri.split("/") if p]
+            top_coll = uri_parts[2] if len(uri_parts) > 2 and uri_parts[:2] == ["redfish", "v1"] else ""
+            prior_colls = seen_fingerprints.get(fingerprint)
+            if prior_colls is not None and (fingerprint[4] or top_coll not in prior_colls):
+                return
+            seen_ids.add(dev_key)
+            seen_fingerprints.setdefault(fingerprint, set()).add(top_coll)
+            dev_id = dev.get("Id") or dev.get("@odata.id", "")
             pci_info = extract_pci_ids_from_dict(dev, get_fn=self._get)
             link_info = extract_pcie_link_status(dev)
 
@@ -822,6 +844,14 @@ class _GPUMixin(_CollectorBase):
                 memory_gib = round(int(cap_mib) / 1024, 1)
             except (ValueError, TypeError):
                 memory_gib = 0
+        if not memory_gib:
+            # Processor.v1_x MemorySummary.TotalMemorySizeMiB (NVIDIA HGX / B300).
+            mem_summary = dev.get("MemorySummary") if isinstance(dev.get("MemorySummary"), dict) else {}
+            total_mib = mem_summary.get("TotalMemorySizeMiB")
+            try:
+                memory_gib = round(int(total_mib) / 1024, 1) if total_mib else 0
+            except (ValueError, TypeError):
+                memory_gib = 0
 
         # Slot and PCIe interface detection
         slot_label = ""
@@ -842,6 +872,12 @@ class _GPUMixin(_CollectorBase):
             slot_m = re.search(r"Slot\.?(\d+)", dev_id, re.I)
             if slot_m:
                 slot_label = f"PCIe Slot {slot_m.group(1)}"
+        if not slot_label:
+            dev_loc = dev.get("Location") if isinstance(dev.get("Location"), dict) else {}
+            dev_part_loc = dev_loc.get("PartLocation") if isinstance(dev_loc.get("PartLocation"), dict) else {}
+            service_label = str(dev_part_loc.get("ServiceLabel") or "").strip()
+            if service_label:
+                slot_label = service_label
 
         # Query Metrics / ProcessorMetrics / PCIeErrors
         temp_c = None
@@ -865,6 +901,26 @@ class _GPUMixin(_CollectorBase):
                         pwr_w = float(pm_data.get("ConsumedPowerWatt"))
                     except (ValueError, TypeError):
                         pass
+
+        # Processor.EnvironmentMetrics (TemperatureCelsius / PowerWatts excerpts).
+        env_link = (dev.get("EnvironmentMetrics") or {}).get("@odata.id") if isinstance(dev.get("EnvironmentMetrics"), dict) else None
+        if env_link and (temp_c is None or pwr_w is None):
+            env_data = self._get(env_link, critical=False) or {}
+            if isinstance(env_data, dict) and not env_data.get("error"):
+                if temp_c is None:
+                    t_ex = env_data.get("TemperatureCelsius")
+                    t_val = t_ex.get("Reading") if isinstance(t_ex, dict) else t_ex
+                    try:
+                        temp_c = float(t_val) if t_val is not None else None
+                    except (ValueError, TypeError):
+                        temp_c = None
+                if pwr_w is None:
+                    p_ex = env_data.get("PowerWatts")
+                    p_val = p_ex.get("Reading") if isinstance(p_ex, dict) else p_ex
+                    try:
+                        pwr_w = float(p_val) if p_val is not None else None
+                    except (ValueError, TypeError):
+                        pwr_w = None
 
         pcie_errors = normalize_pcie_errors(raw_pcie_errs)
         total_errs = pcie_errors.get("total_errors", 0) if pcie_errors else 0

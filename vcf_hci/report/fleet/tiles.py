@@ -277,7 +277,13 @@ def build_fleet_tiles_html(all_results: list, report_prefix: str = "vsphere_vsan
                 faults.append(f"{pu.get('name', 'PSU')}: {pu.get('health', '?')}")
         for ff in (data.get("thermal_telemetry") or {}).get("fan_faults") or []:
             rpm = ff.get("reading_rpm", "N/A")
-            rpm_str = f"{rpm} RPM" if isinstance(rpm, (int, float)) else "N/A"
+            pct = ff.get("reading_percent")
+            if isinstance(rpm, (int, float)):
+                rpm_str = f"{rpm} RPM"
+            elif isinstance(pct, (int, float)):
+                rpm_str = f"{pct:g}%"
+            else:
+                rpm_str = "N/A"
             faults.append(f"{ff.get('name', 'Fan')}: {ff.get('health', '?')} ({rpm_str})")
         for ctrl in data.get("storage_subsystem", []):
             for d in ctrl.get("drives", []):

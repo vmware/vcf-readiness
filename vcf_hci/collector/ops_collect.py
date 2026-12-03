@@ -7,7 +7,41 @@ tiers (T1 telemetry, T2 component health) and ops-inventory collection.
 import logging
 from typing import Any, Dict, List, Optional
 
+from vcf_hci.collector.collect_power import _fan_speed, thermal_metrics_temperatures
+
 logger = logging.getLogger("vcf_assess")
+
+
+def _resolve_member_dicts(collector: Any, ref: Any) -> List[Dict[str, Any]]:
+    """Return member dicts for an inline list or a Redfish collection link.
+
+    Legacy Power/Thermal embed lists (PowerSupplies[], Fans[], Temperatures[]);
+    PowerSubsystem/ThermalSubsystem expose {"@odata.id": ...} collection links.
+    Iterating a link dict would yield its key strings, and indexing it by
+    position raises KeyError, so links are dereferenced here.
+    """
+    if isinstance(ref, list):
+        members: List[Any] = ref
+    elif isinstance(ref, dict) and ref.get("@odata.id") and hasattr(collector, "_get"):
+        if hasattr(collector, "_get_members"):
+            members = collector._get_members(ref["@odata.id"]) or []
+        else:
+            coll = collector._get(ref["@odata.id"]) or {}
+            members = coll.get("Members", []) if isinstance(coll, dict) else []
+    else:
+        return []
+    out: List[Dict[str, Any]] = []
+    for m in members:
+        if not isinstance(m, dict):
+            continue
+        m_uri = m.get("@odata.id")
+        if m_uri and len(m) <= 2 and hasattr(collector, "_get"):
+            item = collector._get(m_uri) or {}
+            if isinstance(item, dict) and item and not item.get("error"):
+                out.append(item)
+        elif m:
+            out.append(m)
+    return out
 
 
 def usable_temperature(temp_c: Any, temp_max: Any = None) -> Optional[float]:
@@ -279,14 +313,15 @@ def collect_ops_telemetry(collector: Any, cached_uris: Optional[Dict[str, Any]] 
     psus: List[Dict[str, Any]] = []
     volts: Optional[float] = None
 
-    # Inspect raw power supplies if available
-    raw_psus = []
+    # Inspect raw power supplies if available. Legacy Power carries an inline
+    # PowerSupplies[] list; PowerSubsystem carries a collection link instead.
+    raw_psus: List[Dict[str, Any]] = []
     if raw_power and isinstance(raw_power, dict):
-        raw_psus = raw_power.get("PowerSupplies", [])
+        raw_psus = _resolve_member_dicts(collector, raw_power.get("PowerSupplies"))
     elif hasattr(collector, "_get") and chassis_uri:
         p_doc = collector._get(f"{chassis_uri.rstrip('/')}/Power") or {}
         if isinstance(p_doc, dict):
-            raw_psus = p_doc.get("PowerSupplies", [])
+            raw_psus = _resolve_member_dicts(collector, p_doc.get("PowerSupplies"))
 
     psu_base_list = psu_status.get("psus", [])
     if psu_base_list:
@@ -349,19 +384,30 @@ def collect_ops_telemetry(collector: Any, cached_uris: Optional[Dict[str, Any]] 
     fan_faults = thermal_status.get("fan_faults") or []
 
     if not sensors and raw_thermal:
-        for t in raw_thermal.get("Temperatures", []):
-            if isinstance(t, dict):
-                sensors.append({
-                    "name": t.get("Name", "Sensor"),
-                    "reading": t.get("ReadingCelsius"),
-                    "health": (t.get("Status") or {}).get("Health", "OK"),
-                })
-        for f in raw_thermal.get("Fans", []):
-            if isinstance(f, dict):
-                f_h = (f.get("Status") or {}).get("Health", "OK")
-                f_rpm = f.get("Reading") if f.get("Reading") is not None else f.get("ReadingRPM")
-                if f_h not in ("OK", "Ok") or (f_rpm is not None and f_rpm == 0):
-                    fan_faults.append(f)
+        raw_temps = _resolve_member_dicts(collector, raw_thermal.get("Temperatures"))
+        if not raw_temps:
+            # ThermalSubsystem: ThermalMetrics is a singleton, not a list/collection.
+            tm_ref = raw_thermal.get("ThermalMetrics")
+            tm_doc: Any = {}
+            if isinstance(tm_ref, dict):
+                if "TemperatureReadingsCelsius" in tm_ref or "TemperatureSummaryCelsius" in tm_ref:
+                    tm_doc = tm_ref
+                elif tm_ref.get("@odata.id") and hasattr(collector, "_get"):
+                    tm_doc = collector._get(tm_ref["@odata.id"]) or {}
+            if isinstance(tm_doc, dict) and not tm_doc.get("error"):
+                raw_temps = thermal_metrics_temperatures(tm_doc)
+        for t in raw_temps:
+            sensors.append({
+                "name": t.get("Name", "Sensor"),
+                "reading": t.get("ReadingCelsius") if t.get("ReadingCelsius") is not None else t.get("Reading"),
+                "health": (t.get("Status") or {}).get("Health", "OK"),
+            })
+        for f in _resolve_member_dicts(collector, raw_thermal.get("Fans")):
+            f_h = (f.get("Status") or {}).get("Health", "OK")
+            f_rpm, f_pct = _fan_speed(f)
+            stopped = (f_rpm is not None and f_rpm == 0) or (f_rpm is None and f_pct is not None and f_pct == 0)
+            if f_h not in ("OK", "Ok") or stopped:
+                fan_faults.append(f)
 
     valid_temps: List[float] = []
     for s in sensors:

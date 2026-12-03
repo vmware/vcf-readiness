@@ -84,13 +84,29 @@ def resolve_metrics_link(collector: Any, raw: Any) -> Dict[str, Any]:
     return dict(fetched)
 
 
+# Redfish Sensor.ReadingUnits (UCUM) when ReadingType is omitted (e.g. iLO 7, OpenBMC).
+_UNIT_KINDS = {
+    "cel": "temperature",
+    "degc": "temperature",
+    "rpm": "fan",
+    "{rev}/min": "fan",
+    "v": "voltage",
+}
+
+
 def sensor_kind(payload: Dict[str, Any]) -> str:
     reading_type = str(payload.get("ReadingType") or payload.get("SensorType") or "").lower()
     name = str(payload.get("Name") or "").lower()
-    blob = f"{reading_type} {name}"
+    sensor_id = str(payload.get("Id") or "").lower()
+    blob = f"{reading_type} {name} {sensor_id}"
     for kind, tokens in _SENSOR_KINDS:
         if any(token in blob for token in tokens):
             return kind
+    units = str(payload.get("ReadingUnits") or "").strip().lower()
+    if units in _UNIT_KINDS:
+        return _UNIT_KINDS[units]
+    if payload.get("ReadingCelsius") is not None:
+        return "temperature"
     return ""
 
 

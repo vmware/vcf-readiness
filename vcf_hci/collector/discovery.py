@@ -202,6 +202,18 @@ def determine_inner_worker_ceiling(
     return 3
 
 
+
+def _is_internal_fabric_switch(sw_obj: dict) -> bool:
+    """True for switches that are not modular-chassis IOMs (PCIe/P2P bridges, CXL)."""
+    st = str(sw_obj.get("SwitchType") or sw_obj.get("@odata.type") or "").lower()
+    s_name = str(sw_obj.get("Name") or sw_obj.get("Model") or "").strip().lower()
+    s_id = str(sw_obj.get("Id") or "").strip().lower()
+    if st == "pcie" or "pcie" in st or "p2pbridge" in s_name or "p2pbridge" in s_id or "pcie switch" in s_name:
+        return True
+    # CXL switches (SwitchType "CXL") are memory/device fabrics inside a server,
+    # not modular-chassis interconnects.
+    return st == "cxl" or str(sw_obj.get("SwitchType") or "").lower() == "cxl" or "cxl switch" in s_name
+
 class DiscoveryMixin(_CollectorBase):
     """Mixin providing root endpoint discovery and chassis management detection."""
 
@@ -388,10 +400,7 @@ class DiscoveryMixin(_CollectorBase):
                         if isw_uri:
                             sw_obj = self._get(isw_uri) or {}
                             if sw_obj and not sw_obj.get("error"):
-                                st = str(sw_obj.get("SwitchType") or sw_obj.get("@odata.type") or "").lower()
-                                s_name = str(sw_obj.get("Name") or sw_obj.get("Model") or "").strip().lower()
-                                s_id = str(sw_obj.get("Id") or "").strip().lower()
-                                if st == "pcie" or "pcie" in st or "p2pbridge" in s_name or "p2pbridge" in s_id or "pcie switch" in s_name:
+                                if _is_internal_fabric_switch(sw_obj):
                                     continue
                                 fabric_switches.append(self._format_chassis_switch(sw_obj, isw_uri))
                 else:
@@ -399,8 +408,7 @@ class DiscoveryMixin(_CollectorBase):
                     if sw_obj and not sw_obj.get("error"):
                         st = str(sw_obj.get("SwitchType") or sw_obj.get("@odata.type") or "").lower()
                         s_name = str(sw_obj.get("Name") or sw_obj.get("Model") or "").strip().lower()
-                        s_id = str(sw_obj.get("Id") or "").strip().lower()
-                        if st == "pcie" or "pcie" in st or "p2pbridge" in s_name or "p2pbridge" in s_id or "pcie switch" in s_name:
+                        if _is_internal_fabric_switch(sw_obj):
                             continue
                         if "switch" in st or "switch" in s_name or any(
                             k in s_name for k in ("mx9116", "mx7116", "mxg610", "virtual connect", "iom", "fex")
@@ -533,6 +541,24 @@ class DiscoveryMixin(_CollectorBase):
         )
         return ceiling
 
+    def _system_linked_chassis(self) -> list:
+        """Return the normalized Links.Chassis URIs of the selected system."""
+        if not getattr(self, "sys_uri", None):
+            return []
+        sys_obj = self._get(self.sys_uri) or {}
+        if not isinstance(sys_obj, dict):
+            return []
+        links = sys_obj.get("Links") if isinstance(sys_obj.get("Links"), dict) else {}
+        refs = links.get("Chassis") or []
+        if isinstance(refs, dict):
+            refs = [refs]
+        out = []
+        for ref in refs if isinstance(refs, list) else []:
+            uri = ref.get("@odata.id") if isinstance(ref, dict) else None
+            if uri:
+                out.append(str(uri).rstrip("/"))
+        return out
+
     def _discover_roots(self, capture_raw: bool = False):
         if getattr(self, "auth_failed", False):
             return
@@ -543,6 +569,7 @@ class DiscoveryMixin(_CollectorBase):
             root_json = None
         if getattr(self, "auth_failed", False):
             return
+        self._service_root = root_json if isinstance(root_json, dict) and not root_json.get("error") else {}
         if not root_json and getattr(self, "_last_http_status", None) in (401, 403):
             self.auth_failed = True
             return
@@ -629,6 +656,15 @@ class DiscoveryMixin(_CollectorBase):
             self.sys_uri = self.sys_uris[0]
         if self.chassis_uris:
             self.chassis_uri = self.chassis_uris[0]
+            linked_chassis = self._system_linked_chassis()
+            if linked_chassis and self.chassis_uri not in linked_chassis:
+                # Honour the system's own Links.Chassis when the first /Chassis
+                # member is unrelated (e.g. XD690 lists Chassis/Backplane first,
+                # SmartNIC SoC systems link their own card chassis).
+                preferred = next((c for c in linked_chassis if c in self.chassis_uris), None)
+                if preferred:
+                    logger.debug("Chassis root from %s Links.Chassis: %s (was %s)", self.sys_uri, preferred, self.chassis_uri)
+                    self.chassis_uri = preferred
         if self.mgr_uris:
             self.mgr_uri = self.mgr_uris[0]
 

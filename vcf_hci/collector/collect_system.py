@@ -484,7 +484,15 @@ class _SystemMixin(_CollectorBase):
             return None
         self.sys_data = data
         model = data.get("Model") or "Unknown Server"
-        vendor = data.get("Manufacturer") or "Unknown Vendor"
+        vendor = data.get("Manufacturer") or ""
+        if not vendor:
+            # ComputerSystem.Manufacturer is optional; ServiceRoot.Vendor is the
+            # service-level fallback (e.g. DMTF CXL mockups: "Contoso").
+            svc_root = getattr(self, "_service_root", None)
+            if not isinstance(svc_root, dict):
+                svc_root = {}
+            vendor = str(svc_root.get("Vendor") or "").strip()
+        vendor = vendor or "Unknown Vendor"
         cpu_model, cpu_count, channels_per_socket, total_cores, total_threads = processor_summary_seed(data)
         has_collection = bool(self.sys_uri)
         processors_list = []

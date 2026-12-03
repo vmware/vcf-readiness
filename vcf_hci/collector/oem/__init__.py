@@ -12,6 +12,7 @@ The factory create_collector() probes /redfish/v1, reads the Manufacturer
 field, and returns the best-matching OEM subclass (falling back to
 GenericCollector for unknown vendors).
 """
+import ipaddress
 import json
 import logging
 import ssl
@@ -83,14 +84,31 @@ def create_collector(
         raw_host = raw_host[8:]
     clean_host = strip_url_userinfo(raw_host.rstrip("/"))
 
+    # Probe URLs need a bracketed IPv6 literal; the collector keeps clean_host.
+    url_host = clean_host
+    if ":" in url_host and not url_host.startswith("["):
+        try:
+            ipaddress.ip_address(url_host)
+            url_host = f"[{url_host}]"
+        except ValueError:
+            pass
+    if url_host.startswith("["):
+        # Bracketed IPv6: only "]:<port>" carries an explicit port; the colons
+        # inside the brackets are address separators, not a port.
+        host_has_port = "]:" in url_host
+    else:
+        host_has_port = ":" in url_host
+
     if port is not None:
-        port_suffix = f":{port}" if ((scheme == "https" and port != 443) or (scheme == "http" and port != 80)) and ":" not in clean_host else ""
-    elif ":" in clean_host:
-        port_suffix = ""
+        port_suffix = (
+            f":{port}"
+            if ((scheme == "https" and port != 443) or (scheme == "http" and port != 80)) and not host_has_port
+            else ""
+        )
     else:
         port_suffix = ""
 
-    base_host_url = f"{scheme}://{clean_host}{port_suffix}"
+    base_host_url = f"{scheme}://{url_host}{port_suffix}"
     auth = base64.b64encode(f"{username}:{password}".encode()).decode()
     ctx = ssl_context or build_ssl_context(
         verify_ssl=verify_ssl,

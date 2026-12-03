@@ -582,8 +582,27 @@ class DellCollector(GenericCollector):
                 smart = resp
         return smart if isinstance(smart, dict) else {}
 
+    @staticmethod
+    def _dell_drive_life_remaining(smart: dict) -> Optional[float]:
+        """Remaining life from SATA/SAS DellDriveSMARTAttributes.DriveLifeRemainingPercent."""
+        val = smart.get("DriveLifeRemainingPercent") if isinstance(smart, dict) else None
+        if val is None:
+            return None
+        try:
+            num = float(val)
+        except (TypeError, ValueError):
+            return None
+        return num if 0.0 <= num <= 100.0 else None
+
     def oem_drive_endurance(self, drive_json: dict) -> Optional[float]:
-        """Read remaining write endurance from Oem.Dell.DellPhysicalDisk or DellNVMeSMARTAttributes."""
+        """Read remaining write endurance for a Dell drive.
+
+        Order: legacy DellPhysicalDisk.RemainingRatedWriteEndurancePercent (not
+        in the published DellPhysicalDisk schema -- the property belongs to
+        DellMemory -- but kept for older payloads), NVMe
+        DellNVMeSMARTAttributes.LifeUsedPercent, then SATA/SAS
+        DellDriveSMARTAttributes.DriveLifeRemainingPercent.
+        """
         val = get_nested(drive_json, "Oem", "Dell", "DellPhysicalDisk", "RemainingRatedWriteEndurancePercent")
         if val is not None:
             try:
@@ -597,12 +616,42 @@ class DellCollector(GenericCollector):
                 return max(0.0, 100.0 - float(life_used))
             except (TypeError, ValueError):
                 pass
-        return None
+        return self._dell_drive_life_remaining(smart)
 
     def oem_cpu_cache(self, proc_json: dict) -> list:
-        """Read CPU cache list from Oem.Dell.DellProcessor.Cache."""
-        res = get_nested(proc_json, "Oem", "Dell", "DellProcessor", "Cache", default=[])
-        return res if isinstance(res, list) else []
+        """Read CPU caches from Oem.Dell.DellProcessor.
+
+        DellProcessor.v1_x publishes flat Cache1*/Cache2*/Cache3* properties
+        (Level, InstalledSizeKB, SizeKB, Associativity, Type). A Cache[] list
+        is still honoured when present.
+        """
+        dell_proc = get_nested(proc_json, "Oem", "Dell", "DellProcessor", default={})
+        if not isinstance(dell_proc, dict):
+            return []
+        legacy = dell_proc.get("Cache")
+        if isinstance(legacy, list) and legacy:
+            return legacy
+        result = []
+        for idx in (1, 2, 3):
+            prefix = f"Cache{idx}"
+            level = dell_proc.get(f"{prefix}Level")
+            size_kb = dell_proc.get(f"{prefix}InstalledSizeKB")
+            if size_kb in (None, ""):
+                size_kb = dell_proc.get(f"{prefix}SizeKB")
+            if level in (None, "") and size_kb in (None, ""):
+                continue
+            try:
+                kb_int = int(float(size_kb)) if size_kb not in (None, "") else 0
+            except (TypeError, ValueError):
+                kb_int = 0
+            result.append({
+                "Level": str(level or f"L{idx}").strip(),
+                "MaximumSizeKB": kb_int,
+                "CacheSizeMiB": round(kb_int / 1024, 2) if kb_int else 0,
+                "Associativity": str(dell_proc.get(f"{prefix}Associativity") or "").strip(),
+                "CacheType": str(dell_proc.get(f"{prefix}Type") or "").strip(),
+            })
+        return result
 
     def oem_drive_metrics(self, drive_json: dict) -> dict:
         """Read Dell physical disk telemetry metrics from Oem.Dell.DellPhysicalDisk and DellNVMeSMARTAttributes."""
@@ -621,6 +670,12 @@ class DellCollector(GenericCollector):
             part = dell_oem.get("DellPartNumber") or dell_oem.get("PPID") or dell_oem.get("PartNumber")
             if part:
                 res["part_number"] = str(part).strip()
+            enc_proto = dell_oem.get("EncryptionProtocol")
+            if enc_proto and str(enc_proto).strip().lower() not in ("none", "null", "n/a", ""):
+                res["encryption_protocol"] = str(enc_proto).strip()
+            product_id = dell_oem.get("ProductID")
+            if product_id:
+                res["product_id"] = str(product_id).strip()
             pred = dell_oem.get("PredictiveFailureState") or dell_oem.get("PredictiveFailure")
             if pred is not None:
                 if isinstance(pred, bool):
@@ -652,9 +707,44 @@ class DellCollector(GenericCollector):
             if err_desc and str(err_desc).strip().lower() not in ("none", "null", "n/a", ""):
                 res["error_description"] = str(err_desc).strip()
 
+        # DellDrive.v1_x (Oem.Dell.DellDrive) publishes SecurityStatus /
+        # EncryptionCapable; DellPhysicalDisk has no SecurityState property.
+        dell_drive = get_nested(drive_json, "Oem", "Dell", "DellDrive", default={})
+        if isinstance(dell_drive, dict):
+            d_sec = dell_drive.get("SecurityStatus")
+            if d_sec and "security_status" not in res:
+                res["security_status"] = str(d_sec).strip()
+            enc_cap = dell_drive.get("EncryptionCapable")
+            if enc_cap not in (None, ""):
+                res["encryption_capable"] = str(enc_cap).strip()
+
         # Supplement with NVMe SMART attributes (TBW, composite temp, unsafe shutdowns, spares)
         smart = self._fetch_dell_smart_attributes(drive_json)
         if smart:
+            # SATA/SAS DellDriveSMARTAttributes.v1_x keys.
+            life_left = self._dell_drive_life_remaining(smart)
+            if life_left is not None and "endurance_remaining_pct" not in res:
+                res["endurance_remaining_pct"] = life_left
+                res["life_used_pct"] = round(100.0 - life_left, 2)
+            drv_temp = smart.get("DriveTemperatureCelsius")
+            if drv_temp is not None:
+                try:
+                    res["temperature_c"] = round(float(drv_temp), 1)
+                except (TypeError, ValueError):
+                    pass
+            realloc = smart.get("ReallocatedBlockCount")
+            if realloc is not None:
+                try:
+                    res["reallocated_blocks"] = int(realloc)
+                except (TypeError, ValueError):
+                    pass
+            sata_uncorr = smart.get("UncorrectableErrorCount")
+            if sata_uncorr is not None:
+                try:
+                    res["uncorrectable_read_errors"] = int(sata_uncorr)
+                except (TypeError, ValueError):
+                    pass
+
             spoh = smart.get("PowerOnHours")
             if spoh is not None and "power_on_hours" not in res:
                 try:

@@ -66,8 +66,13 @@ def sensor_inventory(data):
             identity = (name.strip().lower(), item_kind)
             reading = next((item[k] for k in ("reading", "reading_rpm", "rpm", "reading_celsius", "temperature_c")
                             if item.get(k) is not None), None)
+            units = item.get("units") or ("RPM" if item_kind == "fan" else "°C" if item_kind == "temperature" else "")
+            if (item_kind == "fan" and not isinstance(reading, (int, float))
+                    and isinstance(item.get("reading_percent"), (int, float))):
+                # Percent-only fans (iLO ReadingUnits=Percent, Fan.SpeedPercent) are not RPM.
+                reading, units = item["reading_percent"], "%"
             row = {"name": name, "kind": item_kind, "reading": reading,
-                   "units": item.get("units") or ("RPM" if item_kind == "fan" else "°C" if item_kind == "temperature" else ""),
+                   "units": units,
                    "health": item.get("health"), "part_number": item.get("part_number"),
                    "serial_number": item.get("serial_number"), "source": source}
             if identity not in rows:
