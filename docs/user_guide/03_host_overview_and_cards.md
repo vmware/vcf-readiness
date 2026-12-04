@@ -21,7 +21,7 @@ The top section of the single-host report establishes the physical identity of t
 | **Scan Mode Badge** | Collection profile executed: `Quick Scan` (~5s), `Lean Scan` (~15–30s), or `Full Scan` (~60–90s). | Clarifies why certain sections (e.g. SMART drive wear or thermal telemetry) may be omitted in fast scans. | [User Guide Reference](#web-ui-and-cli-operations) |
 | **Host OS Detection** | In-band operating system telemetry queried from BMC agentless interfaces: hypervisor build (e.g. `VMware ESXi 8.0.3 build-24022510`), Linux kernel, or Windows Server. | Identifies current operating environment prior to VCF 9.1 hypervisor reimaging. | [Broadcom Compatibility Guide](https://compatibilityguide.broadcom.com/) |
 | **BCG Deep Links** | Single-click links dynamically generated for the Server Platform and CPU Processor family. | Direct access to official Broadcom certified compatibility listings. | [Broadcom Compatibility Guide](https://compatibilityguide.broadcom.com/) |
-| **PII Obfuscation Badge** | Indicator displayed when data obfuscation is active (`🔒 Obfuscated Report`). Real hostnames, IPs, MACs, and serials are replaced with deterministic SHA-256 tokens. | Guarantees compliance when sharing readiness reports with external partners or Broadcom support. | [Security Architecture](../SECURITY_ARCHITECTURE.md) |
+| **PII Obfuscation Badge** | Indicator displayed when data obfuscation is active (`🔒 Obfuscated Report`). Real hostnames, IPs, MACs, and serials are replaced with deterministic SHA-256 tokens. | Identifies the generated copy for transfer review. | [Security Architecture](../SECURITY_ARCHITECTURE.md) |
 
 ---
 

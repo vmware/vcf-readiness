@@ -84,6 +84,7 @@ def generate_host_html_report(
     quick_mode: bool = False,
     hcl_bundle_metadata: Optional[dict] = None,
     obfuscated: bool = False,
+    source_data: Optional[dict] = None,
 ):
     """Generate standalone HTML report for a single host."""
     data = storage_pcie_view(data)
@@ -510,43 +511,12 @@ def generate_host_html_report(
 <script>
 (function(){{
   var cb = document.getElementById('maskPII');
-  var dlBtn = document.getElementById('dlObf');
   if (!cb) return;
   cb.addEventListener('change', function() {{
     document.querySelectorAll('.pii').forEach(function(el) {{
       el.textContent = cb.checked ? el.dataset.mask : el.dataset.real;
     }});
-    if (dlBtn) dlBtn.style.display = cb.checked ? 'inline-block' : 'none';
   }});
-  if (dlBtn) {{
-    dlBtn.addEventListener('click', function(e) {{
-      e.preventDefault();
-      var clone = document.documentElement.cloneNode(true);
-      clone.querySelectorAll('.pii').forEach(function(el) {{
-        var mask = el.dataset.mask || el.textContent;
-        el.textContent = mask;
-        el.removeAttribute('data-real');
-        el.setAttribute('data-mask', mask);
-      }});
-      clone.querySelectorAll('[data-tabs-ready]').forEach(function(el) {{
-        el.removeAttribute('data-tabs-ready');
-      }});
-      var cbClone = clone.querySelector('#maskPII');
-      if (cbClone) cbClone.checked = true;
-      var dlClone = clone.querySelector('#dlObf');
-      if (dlClone) dlClone.style.display = 'inline-block';
-      var blob = new Blob(['<!DOCTYPE html>' + clone.outerHTML], {{type: 'text/html'}});
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      var base = (window.location.pathname.split('/').pop() || 'report.html').replace(/^OBFUSCATED_/i, '');
-      a.download = 'OBFUSCATED_' + base;
-      a.href = url;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }});
-  }}
 }})();
 (function(){{
   document.querySelectorAll('.tab-nav:not([data-tabs-ready])').forEach(function(nav){{
@@ -676,5 +646,10 @@ def generate_host_html_report(
 </html>"""
 
     html_safe = html_escape(html) if False else html.encode("utf-8", errors="surrogatepass").decode("utf-8", errors="replace")
+    output = format_report_html(html_safe)
+    if obfuscated and source_data is not None:
+        from vcf_hci.security.artifact_privacy import ArtifactPrivacyCheck
+
+        ArtifactPrivacyCheck(source_data).check(os.path.basename(output_filepath), output.encode("utf-8"))
     with open(output_filepath, "w", encoding="utf-8", errors="replace") as f:
-        f.write(format_report_html(html_safe))
+        f.write(output)

@@ -8,6 +8,7 @@ from typing import Optional
 
 from vcf_hci.report.formatting import without_emojis
 from vcf_hci.report.inventory_tables import build_host_decision_rows
+from vcf_hci.report.tls_inventory import render_tls_fleet_coverage, tls_coverage_lines, tls_fleet_coverage
 from vcf_hci.security.metadata import CONTROL_CATALOG
 from vcf_hci.security.scoring import is_fleet_manager_asset
 
@@ -119,7 +120,11 @@ def build_executive_summary(results: list, failed_hosts: Optional[list] = None, 
     for rank, item in enumerate(ranked[:10], 1):
         labels = sorted(item['hosts'].values())
         top.append({'rank': rank, 'priority': f'P{item["priority"]}', 'title': item['title'], 'action': item['action'], 'affected_hosts': len(labels), 'examples': labels[:3]})
-    return {'generated_at': time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime()), 'assessed_hosts': len(hosts), 'failed_targets': len(failures), 'partial_hosts': sum(bool(host.get('partial_scan')) for host in hosts), 'metrics': {name: dict(counts) for name, counts in metrics.items()}, 'priorities': top, 'total_action_groups': len(ranked), 'obfuscated': obfuscated}
+    summary = {'generated_at': time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime()), 'assessed_hosts': len(hosts), 'failed_targets': len(failures), 'partial_hosts': sum(bool(host.get('partial_scan')) for host in hosts), 'metrics': {name: dict(counts) for name, counts in metrics.items()}, 'priorities': top, 'total_action_groups': len(ranked), 'obfuscated': obfuscated}
+    coverage = tls_fleet_coverage(hosts)
+    if coverage is not None:
+        summary['bmc_tls_coverage'] = coverage
+    return summary
 
 
 def executive_html(summary: dict) -> str:
@@ -132,9 +137,10 @@ def executive_html(summary: dict) -> str:
     items = ''.join(f'<li><div class="priority-title"><span class="priority">{item["priority"]}</span><h3>{esc(item["title"])}</h3><strong>{item["affected_hosts"]} host(s)</strong></div><p>{esc(item["action"])}</p><p class="muted">Examples: {esc(", ".join(item["examples"]))}</p></li>' for item in summary['priorities'])
     if not items:
         items = '<li>No priority actions were identified in the available evidence. This does not establish certification or replace the detailed assessment.</li>'
+    tls_coverage = render_tls_fleet_coverage(summary.get('bmc_tls_coverage'))
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VCF Readiness Executive Summary</title><style>
 body{{font:14px/1.5 'Segoe UI',Arial,sans-serif;color:#243746;margin:0;background:#f4f6f8}}main{{max-width:1000px;margin:auto;padding:32px;background:white}}h1{{font-size:28px;margin:8px 0}}h2{{font-size:18px}}h3{{font-size:15px;margin:0}}.eyebrow,.muted{{color:#526777}}.metrics{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:24px 0}}.metric{{border:1px solid #c5cdd4;padding:16px}}.metric ul{{padding:0;list-style:none}}.metric li{{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #edf1f4;padding:6px 0}}.context{{border-left:3px solid #0072a3;padding:12px 16px;background:#f4f6f8}}ol{{padding-left:24px}}ol>li{{padding:12px 0;border-bottom:1px solid #c5cdd4;break-inside:avoid}}.priority-title{{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}}.priority{{font-weight:600;border:1px solid #6c8290;padding:2px 6px}}p{{margin:8px 0}}button{{padding:8px 16px;background:#0072a3;color:white;border:0;cursor:pointer}}@media(max-width:650px){{main{{padding:16px}}.metrics{{grid-template-columns:1fr}}}}@page{{size:A4;margin:16mm}}@media print{{body,main{{background:white;margin:0;padding:0;max-width:none}}button{{display:none}}.metrics{{grid-template-columns:repeat(3,minmax(0,1fr))}}h2,h3{{break-after:avoid}}}}
-</style></head><body><main><p class="eyebrow">VCF / vSphere readiness assessment</p><h1>Executive environment summary{' — Obfuscated' if summary['obfuscated'] else ''}</h1><p class="muted">Generated {esc(summary['generated_at'])}</p><p><strong>{summary['assessed_hosts']}</strong> assessed hosts · <strong>{summary['failed_targets']}</strong> failed targets · <strong>{summary['partial_hosts']}</strong> partial scans</p><div class="context">Assessment evidence, not a certification decision. Readiness dimensions overlap and must not be added into a single score. Missing data remains not assessed. BMC fleet managers are excluded from security readiness.</div><div class="metrics">{''.join(cards)}</div><h2>Priority actions — top {len(summary['priorities'])} of {summary['total_action_groups']} identified groups</h2><p class="muted">P1: blockers or urgent review. P2: remediation or evidence completion. P3: lower-severity hardening. Ordered by priority, then affected-host count. A host can appear in several actions.</p><ol>{items}</ol><p class="muted">Scope: evidence collected by this scan. Review host reports and current Broadcom compatibility requirements before deployment. Examples are limited to three hosts per action.</p><button type="button" id="printExecutive">Print / Save as PDF</button></main><script>document.getElementById('printExecutive').addEventListener('click',function(){{window.print();}});</script></body></html>'''
+</style></head><body><main><p class="eyebrow">VCF / vSphere readiness assessment</p><h1>Executive environment summary{' — Obfuscated' if summary['obfuscated'] else ''}</h1><p class="muted">Generated {esc(summary['generated_at'])}</p><p><strong>{summary['assessed_hosts']}</strong> assessed hosts · <strong>{summary['failed_targets']}</strong> failed targets · <strong>{summary['partial_hosts']}</strong> partial scans</p><div class="context">Assessment evidence, not a certification decision. Readiness dimensions overlap and must not be added into a single score. Missing data remains not assessed. BMC fleet managers are excluded from security readiness.</div><div class="metrics">{''.join(cards)}</div>{tls_coverage}<h2>Priority actions — top {len(summary['priorities'])} of {summary['total_action_groups']} identified groups</h2><p class="muted">P1: blockers or urgent review. P2: remediation or evidence completion. P3: lower-severity hardening. Ordered by priority, then affected-host count. A host can appear in several actions.</p><ol>{items}</ol><p class="muted">Scope: evidence collected by this scan. Review host reports and current Broadcom compatibility requirements before deployment. Examples are limited to three hosts per action.</p><button type="button" id="printExecutive">Print / Save as PDF</button></main><script>document.getElementById('printExecutive').addEventListener('click',function(){{window.print();}});</script></body></html>'''
 
 
 def executive_pdf(summary: dict) -> bytes:
@@ -197,6 +203,13 @@ def executive_pdf(summary: dict) -> bytes:
     for key, title in [('cpu', 'CPU support'), ('storage', 'vSAN ESA readiness'), ('security', 'BMC security')]:
         paragraph(title, True, 12)
         paragraph('; '.join(f'{label}: {count}' for label, count in summary['metrics'][key].items()) or 'Not assessed')
+        line(gap=5)
+    coverage = summary.get('bmc_tls_coverage')
+    if coverage is not None:
+        paragraph('BMC TLS Evidence Coverage', True, 12)
+        for item in tls_coverage_lines(coverage):
+            paragraph(item)
+        paragraph('Counts cover host BMCs in the report. Failed targets and fleet managers are outside this view.')
         line(gap=5)
     paragraph(f"Priority actions: top {len(summary['priorities'])} of {summary['total_action_groups']} groups", True, 13)
     paragraph('P1: blockers/urgent review. P2: remediation/evidence. P3: lower-severity hardening. Ranked by priority, then affected hosts. Hosts can appear in multiple actions.')

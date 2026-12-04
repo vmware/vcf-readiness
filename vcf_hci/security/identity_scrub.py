@@ -1,6 +1,8 @@
 """Remove structured identifiers wherever they are repeated in report evidence."""
 import re
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, Optional
+
+from vcf_hci.security.source_identities import IdentityReferences, organization_needs_mask, source_identities
 
 _MAC = re.compile(r'(?<![0-9a-f:])(?:[0-9a-f]{2}:){5}[0-9a-f]{2}(?![0-9a-f:])', re.I)
 _EMBEDDED_SERIAL = re.compile(r'\bserial[-_:]([a-z0-9][a-z0-9-]{5,})', re.I)
@@ -12,7 +14,10 @@ _GENERIC_ACCOUNT_WORDS = _DEFAULT_ACCOUNTS | {'vmware', 'username', 'user', 'tes
 _LOGIN_ACCOUNT = re.compile(r'\blog(?:ged)?\s*in\s+(?:for|as)\s+([a-z0-9_.@\\-]+)', re.I)
 
 
-def scrub_identity_references(source: Any, target: Any, tokenize: Callable[[str, str], str]) -> Any:
+def scrub_identity_references(
+    source: Any, target: Any, tokenize: Callable[[str, str], str],
+    aliases: Optional[Dict[str, str]] = None,
+) -> Any:
     """Scrub identifiers in free text, resource keys and nested vendor records.
 
     Discover identifiers before obfuscation so their copies in component names,
@@ -54,7 +59,7 @@ def scrub_identity_references(source: Any, target: Any, tokenize: Callable[[str,
                 if re.fullmatch(r'[0-9a-f]{12}', value, re.I):
                     add('mac', value)
             elif key.endswith(('wwn', 'wwpn', 'wwnn', 'sasaddress', 'durablename', 'eui64')):
-                if re.fullmatch(r'[0-9a-f:-]{8,}', value, re.I):
+                if re.fullmatch(r'[0-9a-f]{8}', value, re.I):
                     add('storage_id', value)
             for match in _MAC.finditer(value):
                 add('mac', match[0])
@@ -62,6 +67,12 @@ def scrub_identity_references(source: Any, target: Any, tokenize: Callable[[str,
                 add('serial', match[1])
 
     discover(source)
+    from itertools import chain
+
+    references = IdentityReferences(chain(
+        (("alias", value) for value in (aliases or {})),
+        source_identities(source),
+    ))
 
     def discover_accounts(value: Any, field: str = '') -> None:
         if isinstance(value, dict):
@@ -84,7 +95,12 @@ def scrub_identity_references(source: Any, target: Any, tokenize: Callable[[str,
     discover_accounts(target)
     pattern = re.compile(r'(?<![a-z0-9])(?:' + '|'.join(re.escape(v) for v in sorted(replacements, key=len, reverse=True)) + r')(?![a-z0-9])', re.I) if replacements else None
 
-    def scrub(value: Any) -> Any:
+    def resolve(kind: str, value: str) -> str:
+        if kind == "alias" and aliases is not None:
+            return aliases[value.lower()]
+        return tokenize(kind, value)
+
+    def scrub(value: Any, parent: str = "") -> Any:
         if isinstance(value, dict):
             result = {}
             for key, child in value.items():
@@ -96,14 +112,23 @@ def scrub_identity_references(source: Any, target: Any, tokenize: Callable[[str,
                     child = tokenize('account', child)
                 if normalized.endswith(('password', 'chapsecret', 'clientsecret', 'accesstoken', 'authtoken', 'authorization')) and isinstance(child, str) and child.strip():
                     child = '[REDACTED]'
-                result[scrub(key) if isinstance(key, str) else key] = scrub(child)
+                if (normalized in {'organization', 'organizationname', 'organizationalunit'}
+                        and isinstance(child, str) and organization_needs_mask(child)):
+                    child = tokenize('organization', child)
+                new_key = key if key == 'Oem' or parent == 'Oem' or not isinstance(key, str) else scrub(key)
+                if new_key in result:
+                    raise ValueError('Identity replacement would collide with another field')
+                result[new_key] = scrub(child, str(key))
             return result
         if isinstance(value, list):
-            return [scrub(child) for child in value]
+            return [scrub(child, parent) for child in value]
         if isinstance(value, str):
             if re.search(r'-----BEGIN [A-Z0-9 ]+-----', value):
                 return '[REDACTED CERTIFICATE/KEY]'
-            return pattern.sub(lambda m: replacements[m[0].lower()], value) if pattern is not None else value
+            value = references.rewrite(value, resolve)
+            if pattern is not None:
+                value = pattern.sub(lambda m: replacements[m[0].lower()], value)
+            return value
         return value
 
     return scrub(target)

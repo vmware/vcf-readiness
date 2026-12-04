@@ -7,6 +7,7 @@ for air-gapped environments.
 import csv
 import glob
 import gzip
+import hashlib
 import io
 import json
 import logging
@@ -16,7 +17,7 @@ import tempfile
 import time
 import urllib.request
 import zipfile
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("vcf_assess")
 
@@ -98,6 +99,14 @@ def _read_zip_member_bounded(
                 )
             chunks.append(chunk)
     return b"".join(chunks)
+
+
+def hcl_member_digests(files: Dict[str, bytes]) -> Dict[str, Dict[str, str]]:
+    """Hash the exact member bytes written to an offline bundle."""
+    return {
+        algorithm: {name: hashlib.new(algorithm, raw).hexdigest() for name, raw in files.items()}
+        for algorithm in ("sha256", "sha384", "sha512")
+    }
 
 
 def get_hcl_dir() -> str:
@@ -286,6 +295,11 @@ def create_hcl_bundle(output_zip_path: Optional[str] = None) -> str:
     memory_tiering = load_memory_tiering_catalog(refresh_live=True)
     metadata['files'].append(MEMBER)
     metadata['memory_tiering_fetched_at'] = memory_tiering['fetched_at']
+    files = {"all.json": raw_json, "vsan_drives.csv": csv_content.encode("utf-8")}
+    if io_nics_content:
+        files["io_nics.json"] = io_nics_content
+    files[MEMBER] = json.dumps(memory_tiering).encode("utf-8")
+    metadata.update(hcl_member_digests(files))
 
     try:
         compression = zipfile.ZIP_DEFLATED
@@ -297,11 +311,8 @@ def create_hcl_bundle(output_zip_path: Optional[str] = None) -> str:
         temporary_path = temporary.name
     try:
         with zipfile.ZipFile(temporary_path, "w", compression=compression) as z:
-            z.writestr("all.json", raw_json)
-            z.writestr("vsan_drives.csv", csv_content)
-            if io_nics_content:
-                z.writestr("io_nics.json", io_nics_content)
-            z.writestr(MEMBER, json.dumps(memory_tiering))
+            for name, raw in files.items():
+                z.writestr(name, raw)
             z.writestr("bundle_metadata.json", json.dumps(metadata, indent=2))
         os.replace(temporary_path, output_zip_path)
     finally:

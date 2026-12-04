@@ -1436,6 +1436,10 @@ class BaseRedfishCollector(
             res["adaptive_throttled"] = getattr(self, "_throttled", False)
 
             conn_stats = self._conn_pool.get_stats() if hasattr(self, "_conn_pool") and self._conn_pool is not None else {}
+            if isinstance(getattr(self, "_conn_pool", None), StdlibHTTPConnectionPool):
+                res["bmc_tls_inventory"] = self._conn_pool.tls_inventory(
+                    legacy_ciphers=self.legacy_ciphers, minimum_version=self.tls_min_version,
+                )
             try:
                 effective_pacing = float(self.get_effective_pacing()) if hasattr(self, "get_effective_pacing") else float(getattr(self, "_request_pacing_s", 0.05))
             except Exception:

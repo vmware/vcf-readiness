@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from vcf_hci.drive_counters import nonnegative_io_total
 from vcf_hci.report.drive_alerts import drive_aging_wear_reasons
 from vcf_hci.report.helpers import _h
+from vcf_hci.security.pqc_observations import leaf_algorithm_classification, tls_group_classification
 from vcf_hci.storage_pcie import drive_link_description, drive_pcie_view
 from vcf_hci.ui_clarity import icon_html
 
@@ -469,6 +470,59 @@ def render_sel_section(sel: List[Dict[str, Any]], vendor: Optional[str] = None) 
     return "".join(_sel_row(a, vendor=vendor) for a in (sel or [])) or "<tr><td colspan='4' style='color:var(--text-muted)'>No critical or warning event log entries reported in the last 12 months.</td></tr>"
 
 
+def _render_bmc_tls_inventory(inventory: object) -> str:
+    if not isinstance(inventory, dict) or inventory.get("schema_version") != 1:
+        return ""
+    heading = "<h3>BMC TLS Connection Evidence</h3>"
+    session = inventory.get("session")
+    if not isinstance(session, dict):
+        return heading + "<p>TLS connection evidence was not collected.</p>"
+
+    group = session.get("group") or ""
+    group_class = tls_group_classification(str(group))
+    verification = {
+        "ca_and_hostname": "CA and hostname verified",
+        "ca_only": "CA verified",
+        "unverified": "CA verification disabled",
+    }.get(str(session.get("verification_mode")), "Unknown")
+    if session.get("pin_matched") is True:
+        verification += " · certificate pin matched"
+
+    leaf = session.get("peer_leaf")
+    leaf = leaf if isinstance(leaf, dict) else {}
+
+    def describe_algorithm(field: str, *, signature: bool = False) -> str:
+        record = leaf.get(field)
+        if not isinstance(record, dict):
+            return "Unknown"
+        name = str(record.get("algorithm") or "")
+        oid = record.get("algorithm_oid")
+        facts = [name or (f"Unknown algorithm ({oid})" if oid else "Unknown")]
+        if record.get("curve"):
+            facts.append(str(record["curve"]))
+        if type(record.get("rsa_bits")) is int:
+            facts.append(f"{record['rsa_bits']} bits")
+        classification = leaf_algorithm_classification(name, signature=signature)
+        if classification:
+            facts.append(classification)
+        return " · ".join(facts)
+
+    rows = (
+        ("Protocol", session.get("protocol") or "Unknown"),
+        ("Cipher suite", session.get("cipher") or "Unknown"),
+        ("Key agreement group", f"{group} · {group_class}" if group else group_class),
+        ("Peer verification", verification),
+        ("Leaf certificate subject key", describe_algorithm("subject_key")),
+        ("Leaf certificate signature", describe_algorithm("signature", signature=True)),
+    )
+    return (
+        heading + "<p>Observed on one scanner connection. Algorithm labels describe individual observations.</p>"
+        "<table class='data-table'><tbody>"
+        + "".join(f"<tr><th scope='row'>{label}</th><td>{_h(str(value))}</td></tr>" for label, value in rows)
+        + "</tbody></table>"
+    )
+
+
 def render_bmc_diagnostics_section(data: Optional[Dict[str, Any]]) -> str:
     """Render BMC Diagnostics, Active Session Capacity, and Redfish Protocol Capabilities section."""
     if not data:
@@ -477,8 +531,9 @@ def render_bmc_diagnostics_section(data: Optional[Dict[str, Any]]) -> str:
     session_warning = data.get("bmc_session_warning") or meta.get("bmc_session_warning")
     session_count = data.get("active_sessions_count") if data.get("active_sessions_count") is not None else meta.get("active_sessions_count")
     diag = data.get("diagnostics") if isinstance(data.get("diagnostics"), dict) else {}
+    tls_evidence = _render_bmc_tls_inventory(data.get("bmc_tls_inventory"))
 
-    if not session_warning and session_count is None and not diag:
+    if not session_warning and session_count is None and not diag and not tls_evidence:
         return ""
 
     parts = ["<h2>BMC Diagnostics &amp; Active Session Health</h2>"]
@@ -556,6 +611,7 @@ def render_bmc_diagnostics_section(data: Optional[Dict[str, Any]]) -> str:
             f"</details>"
         )
 
+    parts.append(tls_evidence)
     return "".join(parts)
 
 

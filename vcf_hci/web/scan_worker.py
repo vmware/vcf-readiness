@@ -26,12 +26,12 @@ from vcf_hci import (
     generate_summary_html,
     get_hcl_cache_status,
     import_hcl_bundle,
-    obfuscate_host_data,
     sanitize_filename,
     scan_hosts,
     update_latest_scan_aliases,
 )
 from vcf_hci.constants import COMBINED_HTML_MAX_HOSTS
+from vcf_hci.obfuscation import obfuscate_fleet
 from vcf_hci.report import _build_excel_sheets, _write_xlsx, export_all_csvs, generate_host_html_report
 from vcf_hci.summary_io import write_fleet_summary
 
@@ -289,7 +289,7 @@ def _regenerate_fleet_artifacts(
         obf_results = None
         if obfuscate and n >= 1:
             _obf_salt = os.urandom(16).hex()
-            obf_results = [obfuscate_host_data(r, f"Host-{i+1}", _obf_salt) for i, r in enumerate(results)]
+            obf_results = obfuscate_fleet(results, _obf_salt)
             if n > 1:
                 try:
                     _obf_sum = os.path.join(outdir, "00_OBFUSCATED_fleet_summary.html")
@@ -298,6 +298,7 @@ def _regenerate_fleet_artifacts(
                         _obf_sum,
                         hcl_bundle_metadata=custom_hcl_metadata,
                         obfuscated=True,
+                        source_results=results,
                         json_hcl=json_hcl,
                     )
                     _log("[🔒] Obfuscated fleet summary  →  00_OBFUSCATED_fleet_summary.html")
@@ -315,6 +316,7 @@ def _regenerate_fleet_artifacts(
                         obf_path,
                         hcl_bundle_metadata=custom_hcl_metadata,
                         obfuscated=True,
+                        source_data=results[i],
                         json_hcl=json_hcl,
                     )
                     return obf_path
@@ -337,6 +339,7 @@ def _regenerate_fleet_artifacts(
                         obf_report_paths,
                         outdir,
                         obfuscated=True,
+                        source_results=results,
                         json_hcl=json_hcl,
                     )
                     if _obf_fleet_path:
@@ -439,6 +442,7 @@ def _regenerate_fleet_artifacts(
                     outdir,
                     failed_hosts=failed_hosts,
                     results=obf_results if n >= 1 else None,
+                    source_results=results,
                 )
                 _log(f"[📦] Obfuscated archive (sanitized) →  {os.path.basename(obf_zip)}")
             except Exception as exc:

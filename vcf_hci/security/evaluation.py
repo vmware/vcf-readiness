@@ -14,8 +14,10 @@ Bead 3 implements the eight common-plan standard Redfish controls:
 - C53: UEFI Secure Boot enabled and active
 """
 
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Optional
 
+from vcf_hci.secure_boot import normalize_secure_boot_current
 from vcf_hci.security.contract import (
     ReasonCode,
     control_finding,
@@ -295,6 +297,21 @@ def evaluate_c29_session_auth(standard: Dict[str, Any]) -> Dict[str, Any]:
     )
 
 
+def _integer_evidence(value: object) -> Optional[int]:
+    """Read an integer without accepting booleans or truncating fractions."""
+    if type(value) is int:
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]+", value.strip()):
+        try:
+            return int(value, 10)
+        except ValueError:
+            # Python can limit conversion of very long decimal strings.
+            return None
+    return None
+
+
 def evaluate_c37_session_timeout(standard: Dict[str, Any]) -> Dict[str, Any]:
     """C37: Session timeout policy.
 
@@ -317,18 +334,7 @@ def evaluate_c37_session_timeout(standard: Dict[str, Any]) -> Dict[str, Any]:
             evidence=[],
         )
 
-    try:
-        t_int = int(timeout_val)
-    except (ValueError, TypeError):
-        return control_finding(
-            control_id="C37",
-            status="unknown_ambiguous",
-            expected="<= 1800 s",
-            observed=timeout_val,
-            reason_code=ReasonCode.AMBIGUOUS_EVIDENCE,
-            evidence=[],
-        )
-
+    t_int = _integer_evidence(timeout_val)
     ev = [
         evidence_item(
             transport="standard_redfish",
@@ -338,6 +344,15 @@ def evaluate_c37_session_timeout(standard: Dict[str, Any]) -> Dict[str, Any]:
             normalized_value=t_int,
         )
     ]
+    if t_int is None:
+        return control_finding(
+            control_id="C37",
+            status="unknown_ambiguous",
+            expected="<= 1800 s",
+            observed=timeout_val,
+            reason_code=ReasonCode.AMBIGUOUS_EVIDENCE,
+            evidence=ev,
+        )
 
     if 0 < t_int <= 1800:
         return control_finding(
@@ -372,6 +387,7 @@ def evaluate_c43_directory_and_lockout(standard: Dict[str, Any]) -> Dict[str, An
     uri = acct_svc.get("uri", "/redfish/v1/AccountService")
 
     lockout_thresh = acct_svc.get("AccountLockoutThreshold")
+    lt_int = _integer_evidence(lockout_thresh)
     ad_data = acct_svc.get("ActiveDirectory") or {}
     ldap_data = acct_svc.get("LDAP") or {}
 
@@ -385,7 +401,7 @@ def evaluate_c43_directory_and_lockout(standard: Dict[str, Any]) -> Dict[str, An
             uri=uri,
             property="AccountLockoutThreshold",
             raw_value=lockout_thresh,
-            normalized_value=int(lockout_thresh) if str(lockout_thresh).isdigit() else lockout_thresh,
+            normalized_value=lt_int,
         ))
 
     # Directory service enabled -> pass
@@ -400,132 +416,88 @@ def evaluate_c43_directory_and_lockout(standard: Dict[str, Any]) -> Dict[str, An
             evidence=ev,
         )
 
-    # Check lockout threshold
-    if lockout_thresh is not None:
-        try:
-            lt_int = int(lockout_thresh)
-            if 1 <= lt_int <= 5:
-                return control_finding(
-                    control_id="C43",
-                    status="pass",
-                    expected="Directory authentication enabled or lockout <= 5",
-                    observed=f"Lockout threshold = {lt_int}",
-                    reason_code=ReasonCode.STANDARD_REDFISH_PASS,
-                    evidence=ev,
-                )
-            if lt_int == 0:
-                return control_finding(
-                    control_id="C43",
-                    status="fail",
-                    expected="Directory authentication enabled or lockout <= 5",
-                    observed="Disabled (threshold = 0)",
-                    reason_code=ReasonCode.STANDARD_REDFISH_FAIL,
-                    evidence=ev,
-                )
-            return control_finding(
-                control_id="C43",
-                status="fail",
-                expected="Directory authentication enabled or lockout <= 5",
-                observed=f"Threshold = {lt_int} (exceeds baseline <= 5)",
-                reason_code=ReasonCode.STANDARD_REDFISH_FAIL,
-                evidence=ev,
-            )
-        except (ValueError, TypeError):
-            pass
-
+    if lt_int is None:
+        return control_finding(
+            control_id="C43",
+            status="unknown_not_exposed" if lockout_thresh is None else "unknown_ambiguous",
+            expected="Directory authentication enabled or lockout <= 5",
+            observed=lockout_thresh,
+            reason_code=ReasonCode.PROPERTY_NOT_EXPOSED if lockout_thresh is None else ReasonCode.AMBIGUOUS_EVIDENCE,
+            evidence=ev,
+        )
+    if 1 <= lt_int <= 5:
+        return control_finding(
+            control_id="C43",
+            status="pass",
+            expected="Directory authentication enabled or lockout <= 5",
+            observed=f"Lockout threshold = {lt_int}",
+            reason_code=ReasonCode.STANDARD_REDFISH_PASS,
+            evidence=ev,
+        )
     return control_finding(
         control_id="C43",
-        status="unknown_not_exposed",
+        status="fail",
         expected="Directory authentication enabled or lockout <= 5",
-        observed=None,
-        reason_code=ReasonCode.PROPERTY_NOT_EXPOSED,
+        observed="Disabled (threshold = 0)" if lt_int == 0 else f"Threshold = {lt_int} (outside baseline 1–5)",
+        reason_code=ReasonCode.STANDARD_REDFISH_FAIL,
         evidence=ev,
     )
 
 
 def evaluate_c53_secure_boot(standard: Dict[str, Any]) -> Dict[str, Any]:
-    """C53: UEFI Secure Boot.
-
-    Requirement: Secure Boot enabled and current boot reflects enabled state.
-    SecureBootEnable True and SecureBootCurrentBoot active -> pass.
-    SecureBootEnable False -> fail.
-    Missing -> unknown_not_exposed.
-    """
+    """Evaluate the next-boot setting and, when exposed, the current-boot state."""
     sb_data = standard.get("secure_boot") or {}
     uri = sb_data.get("uri", "/redfish/v1/Systems/{id}/SecureBoot")
-
     sb_enable = sb_data.get("SecureBootEnable")
     sb_current = sb_data.get("SecureBootCurrentBoot")
+    enabled = sb_enable if isinstance(sb_enable, bool) else None
+    current = normalize_secure_boot_current(sb_current)
+
+    ev = []
+    for prop, raw, normalized in (
+        ("SecureBootEnable", sb_enable, enabled),
+        ("SecureBootCurrentBoot", sb_current, current),
+    ):
+        if raw is not None:
+            ev.append(evidence_item(
+                transport="standard_redfish",
+                uri=uri,
+                property=prop,
+                raw_value=raw,
+                normalized_value=normalized,
+            ))
 
     if sb_enable is None:
-        return control_finding(
-            control_id="C53",
-            status="unknown_not_exposed",
-            expected="Enabled",
-            observed=None,
-            reason_code=ReasonCode.PROPERTY_NOT_EXPOSED,
-            evidence=[],
-        )
-
-    ev = [
-        evidence_item(
-            transport="standard_redfish",
-            uri=uri,
-            property="SecureBootEnable",
-            raw_value=sb_enable,
-            normalized_value=bool(sb_enable),
-        )
-    ]
-    if sb_current is not None:
-        ev.append(evidence_item(
-            transport="standard_redfish",
-            uri=uri,
-            property="SecureBootCurrentBoot",
-            raw_value=sb_current,
-            normalized_value=str(sb_current),
-        ))
-
-    if sb_enable is True:
-        # SCG / hardening guidance: SecureBootEnable AND SecureBootCurrentBoot == Enabled
-        # when CurrentBoot is exposed.
-        if sb_current is not None:
-            current_norm = str(sb_current).strip().lower()
-            if current_norm in ("disabled", "off", "false", "0"):
-                return control_finding(
-                    control_id="C53",
-                    status="fail",
-                    expected="Enabled (SecureBootEnable and SecureBootCurrentBoot)",
-                    observed=f"SecureBootEnable=True but SecureBootCurrentBoot={sb_current}",
-                    reason_code=ReasonCode.STANDARD_REDFISH_FAIL,
-                    evidence=ev,
-                )
-            if current_norm not in ("enabled", "on", "true", "1"):
-                return control_finding(
-                    control_id="C53",
-                    status="unknown_ambiguous",
-                    expected="Enabled (SecureBootEnable and SecureBootCurrentBoot)",
-                    observed=f"SecureBootEnable=True, SecureBootCurrentBoot={sb_current}",
-                    reason_code=ReasonCode.AMBIGUOUS_EVIDENCE,
-                    evidence=ev,
-                )
-        observed_str = "Enabled"
-        if sb_current:
-            observed_str += f" (CurrentBoot: {sb_current})"
-        return control_finding(
-            control_id="C53",
-            status="pass",
-            expected="Enabled",
-            observed=observed_str,
-            reason_code=ReasonCode.STANDARD_REDFISH_PASS,
-            evidence=ev,
-        )
+        status = "unknown_not_exposed"
+        reason = ReasonCode.PROPERTY_NOT_EXPOSED
+        observed = f"{current} on current boot, unknown for next boot" if current else None
+    elif enabled is False:
+        status = "fail"
+        reason = ReasonCode.STANDARD_REDFISH_FAIL
+        observed = "Active on current boot, disabled for next boot" if current == "Enabled" else "Disabled"
+    elif enabled is None:
+        status = "unknown_ambiguous"
+        reason = ReasonCode.AMBIGUOUS_EVIDENCE
+        observed = "Unrecognized SecureBootEnable value"
+    elif current == "Disabled":
+        status = "fail"
+        reason = ReasonCode.STANDARD_REDFISH_FAIL
+        observed = "Inactive on current boot, enabled for next boot"
+    elif sb_current is not None and current is None:
+        status = "unknown_ambiguous"
+        reason = ReasonCode.AMBIGUOUS_EVIDENCE
+        observed = "Enabled for next boot, unknown on current boot"
+    else:
+        status = "pass"
+        reason = ReasonCode.STANDARD_REDFISH_PASS
+        observed = "Enabled (CurrentBoot: Enabled)" if current == "Enabled" else "Enabled"
 
     return control_finding(
         control_id="C53",
-        status="fail",
+        status=status,
         expected="Enabled",
-        observed="Disabled",
-        reason_code=ReasonCode.STANDARD_REDFISH_FAIL,
+        observed=observed,
+        reason_code=reason,
         evidence=ev,
     )
 

@@ -154,7 +154,7 @@ Each successful collector returns a normalized host dictionary. Enrichment adds:
 - security findings and posture.
 - topology, firmware, and inventory-derived observations.
 
-The report layer consumes enriched dictionaries and writes local HTML and optional spreadsheet, CSV, JSON, crawl, and obfuscated artifacts. `vcf_hci/summary_io.py` loads and writes supported summary forms for offline re-rendering and fleet assembly.
+The report layer consumes enriched dictionaries and writes local HTML and optional spreadsheet, CSV, JSON, crawl, and obfuscated artifacts. Server-side obfuscation masks selected identities before rendering. Scan package and selected export checks inspect the resulting names and supported content against available source identities. Browser display masking changes rendered text in the standard report. Replay fixture sanitization operates separately on capture payloads, routes, and manifests. Private Library catalog aliases support lookup and preserve links to the original material. `vcf_hci/summary_io.py` loads and writes supported summary forms for offline re-rendering and fleet assembly.
 
 Reports are snapshots. They can contain infrastructure identifiers and findings. Obfuscation creates share-oriented copies but does not make every free-form or raw field safe; review artifacts before distribution.
 

@@ -40,12 +40,14 @@ def _generate_combined_html(
     json_hcl: Optional[dict] = None,
     vinv_report: Optional[Any] = None,
     mtat_html: Optional[str] = None,
+    source_results: Optional[list] = None,
 ) -> str:
     """Generate a single combined tabbed HTML report containing all host reports.
 
     vinv_report (experimental) is a ReconciliationReport whose identifiers already
     match all_results (obfuscated by the caller when obfuscated=True).
     """
+    originals = all_results if source_results is None else source_results
     all_results = prepare_combined_results(all_results)
     if not all_results:
         return ""
@@ -95,8 +97,13 @@ def _generate_combined_html(
     compat_out_path = os.path.join(outdir, out_filename)
     try:
         safe = combined_html.encode("utf-8", errors="surrogatepass").decode("utf-8", errors="replace")
+        output = format_report_html(safe)
+        if obfuscated:
+            from vcf_hci.security.artifact_privacy import ArtifactPrivacyCheck
+
+            ArtifactPrivacyCheck(originals).check(out_filename, output.encode("utf-8"))
         with open(compat_out_path, "w", encoding="utf-8", errors="replace") as fh:
-            fh.write(format_report_html(safe))
+            fh.write(output)
         return compat_out_path
     except Exception as exc:
         logger.error(f"Error writing combined report: {exc}")

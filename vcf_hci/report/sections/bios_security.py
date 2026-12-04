@@ -13,6 +13,7 @@ from vcf_hci.constants import (
 )
 from vcf_hci.report.helpers import _h, host_has_redfish_latency
 from vcf_hci.report.power_cap import render_power_cap_review
+from vcf_hci.secure_boot import secure_boot_badge
 from vcf_hci.security.metadata import (
     GROUP_LABELS,
     GROUP_ORDER,
@@ -893,7 +894,10 @@ def render_security_card_and_accordion(
     _bmc_fw_badge = bmc_firmware.get("badge", "<span class='badge info'>ℹ️ N/A</span>")
     _bmc_fw_ver   = _h(str(bmc_firmware.get("bmc_fw_version", "N/A")))
     _bmc_model_lbl = _h(str(bmc_firmware.get("bmc_model", "BMC")))
-    _sb_badge = secure_boot.get("badge", "<span class='badge info'>ℹ️ Secure Boot: Not Exposed</span>")
+    if "enabled" in secure_boot or "current_boot" in secure_boot:
+        _sb_badge = secure_boot_badge(secure_boot.get("enabled"), secure_boot.get("current_boot"))
+    else:
+        _sb_badge = secure_boot.get("badge") or secure_boot_badge(None, None)
     _vendor_for_adv = str(sys_info.get("vendor") or "").upper()
     _bios_adv_url, _bios_adv_label = next(
         ((u, l) for k, (u, l) in _VENDOR_SIDE_CHANNEL_LINKS.items() if k in _vendor_for_adv),

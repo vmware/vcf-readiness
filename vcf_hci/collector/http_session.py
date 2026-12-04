@@ -14,7 +14,12 @@ from contextlib import nullcontext
 from typing import Any, Dict, Optional
 from urllib.error import HTTPError, URLError
 
-from vcf_hci.tls_utils import build_bmc_opener, build_pinned_opener, url_is_allowed_bmc_target
+from vcf_hci.tls_utils import (
+    StdlibHTTPConnectionPool,
+    build_bmc_opener,
+    build_pinned_opener,
+    url_is_allowed_bmc_target,
+)
 
 logger = logging.getLogger("vcf_assess")
 
@@ -390,6 +395,7 @@ def redfish_get(
                     fallback_opener = build_bmc_opener(
                         ssl_context=ssl_ctx,
                         pinned_thumbprints=pins,
+                        tls_observer=conn_pool.record_tls_session if isinstance(conn_pool, StdlibHTTPConnectionPool) else None,
                     )
                     with fallback_opener.open(req, timeout=timeout) as r:
                         raw = r.read()

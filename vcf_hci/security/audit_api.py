@@ -190,10 +190,26 @@ def assert_scg(
     strict: bool = True,
     fail_on_statuses: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
-    """Assert SCG (or filtered) findings. Fails only on listed statuses (default: fail).
+    """Assert SCG (or filtered) findings, failing strict assertions on audit errors.
 
-    Returns dict with ok, failed_controls, unknown_controls, summary.
+    Completed audits fail strict assertions on listed statuses (default: fail).
     """
+    if audit_result.get("status") == "error":
+        return {
+            "ok": not strict,
+            "strict": strict,
+            "status": "error",
+            "host": audit_result.get("host"),
+            "error": audit_result.get("error"),
+            "failed_controls": [],
+            "unknown_controls": [],
+            "failed_count": 0,
+            "unknown_count": 0,
+            "oem_support": audit_result.get("oem_support"),
+            "posture": audit_result.get("posture"),
+            "summary": "ERROR: BMC audit did not complete",
+        }
+
     fail_statuses = set(fail_on_statuses or ("fail",))
     scg = audit_result.get("scg_findings") or []
     # Prefer SCG rollup; fall back to findings
@@ -202,7 +218,6 @@ def assert_scg(
     unknowns = []
     for item in items:
         status = str(item.get("status") or "")
-        key = item.get("scg_id") or item.get("control_id")
         if status in fail_statuses:
             failed.append(item)
         elif status.startswith("unknown"):

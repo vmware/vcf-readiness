@@ -7,6 +7,8 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 
+from vcf_hci.secure_boot import secure_boot_badge
+
 if TYPE_CHECKING:
     class _CollectorBase:
         sys_uri: Optional[str]
@@ -1299,7 +1301,7 @@ class _SystemMixin(_CollectorBase):
         Falls back gracefully (info badge) when the endpoint is absent or the BMC
         firmware is too old to expose it.
         """
-        empty = {"enabled": None, "current_boot": None, "badge": "<span class='badge info'>ℹ️ Secure Boot: Not Exposed</span>"}
+        empty = {"enabled": None, "current_boot": None, "badge": secure_boot_badge(None, None)}
         if not self.sys_uri:
             return empty
         sb = self._get(f"{self.sys_uri}/SecureBoot") or {}
@@ -1309,22 +1311,7 @@ class _SystemMixin(_CollectorBase):
         current_boot = sb.get("SecureBootCurrentBoot")
         mode = sb.get("SecureBootMode") or sb.get("mode")
 
-        is_enabled = enabled is True or str(enabled).strip().lower() in ("true", "enabled", "1")
-        is_disabled = enabled is False or str(enabled).strip().lower() in ("false", "disabled", "0")
-        is_cur_active = current_boot is True or str(current_boot).strip().lower() in ("true", "enabled", "1")
-        is_cur_inactive = current_boot is False or str(current_boot).strip().lower() in ("false", "disabled", "0")
-
-        if is_enabled and is_cur_active:
-            badge = "<span class='badge success'>🟢 Secure Boot: Enabled &amp; Active</span>"
-        elif is_enabled and is_cur_inactive:
-            badge = "<span class='badge warning'>🟡 Secure Boot: Enabled but Inactive Last Boot — check DB/MOK keys</span>"
-        elif is_enabled and current_boot is None:
-            badge = "<span class='badge success'>🟢 Secure Boot: Enabled</span>"
-        elif is_disabled:
-            badge = "<span class='badge warning'>🟡 Secure Boot: Disabled — enable for VCF 9.1 security baseline</span>"
-        else:
-            badge = "<span class='badge info'>ℹ️ Secure Boot: Unknown (check BMC firmware)</span>"
-        res = {"enabled": enabled, "current_boot": current_boot, "badge": badge}
+        res = {"enabled": enabled, "current_boot": current_boot, "badge": secure_boot_badge(enabled, current_boot)}
         if mode:
             res["mode"] = mode
         return res

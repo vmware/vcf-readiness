@@ -151,7 +151,7 @@ def _handle_completed_host(future: Any, ip: str, ctx: Any) -> None:
                 _alias = f"Host-{len(ctx.results)}"
                 _obf_path = os.path.join(reports_dir, f"OBFUSCATED_{_alias}.html")
                 try:
-                    _obf_data = obfuscate_host_data(item, _alias, getattr(ctx, "obf_salt", ""))
+                    _obf_data = obfuscate_host_data(item, _alias, getattr(ctx, "obf_salt", ""), strip_raw=True)
                     generate_report_fn(
                         _obf_data,
                         _obf_path,
@@ -160,6 +160,7 @@ def _handle_completed_host(future: Any, ip: str, ctx: Any) -> None:
                         quick_mode=getattr(ctx, "quick", False),
                         hcl_bundle_metadata=getattr(ctx, "hcl_bundle_metadata", None),
                         obfuscated=True,
+                        source_data=item,
                     )
                     ctx.obf_report_paths.append(_obf_path)
                     item["obf_report"] = f"OBFUSCATED_{_alias}.html"
@@ -317,7 +318,7 @@ def _handle_completed_host(future: Any, ip: str, ctx: Any) -> None:
                 if obfuscate:
                     if _obf_data is None:
                         _alias = f"Host-{len(ctx.results)}"
-                        _obf_data = obfuscate_host_data(item, _alias, getattr(ctx, "obf_salt", ""))
+                        _obf_data = obfuscate_host_data(item, _alias, getattr(ctx, "obf_salt", ""), strip_raw=True)
                     else:
                         _alias = f"Host-{len(ctx.results)}"
                     _obf_json_fname = f"OBFUSCATED_vcf_summary_{_alias}.json"

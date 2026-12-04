@@ -142,7 +142,7 @@ The central assessment table presents a dense multi-node compatibility matrix. S
 - **Columns:** Choose Hosts comparison columns by name. Host identity remains visible. Host OS and GPU detail are available as optional columns; FC HBA appears when the fleet contains adapters. Column choices do not change Excel/CSV contents.
 - **Reset view:** Restores default density, columns and widths while retaining filters and the selected view. The browser may remember layout choices; reports remain usable when storage is unavailable.
 - **Keyboard:** Tab enters a tab set; arrows, Home and End move focus; Enter or Space activates the focused view. Column resize handles support left/right arrows. Column Reference contains its own focus until Escape or Close returns focus to its trigger.
-- **Theme and privacy:** Fleet controls also apply to host reports opened from the combined report. Downloaded obfuscated HTML excludes the private identifier key. Inline copies retain an obfuscated workbook; supply the obfuscated workbook alongside shared sidecar reports. Keep key exports from the original private report separate.
+- **Theme and privacy:** Fleet controls also apply to host reports opened from the combined report. Display masking changes visible text in the standard report, including host frames. For transfer review, download the generated obfuscated HTML companion when the scan produced it. Inline copies retain an obfuscated workbook; supply the obfuscated workbook alongside shared sidecar reports. Keep key exports from the original private report separate.
 - **Evidence:** Critical conclusions remain visible. Expand evidence opens supporting details for reading or browser Find. Direct links reveal a closed evidence section automatically. Print/PDF includes the selected report view with its supporting evidence expanded, then restores disclosure states.
 
 #### Field-by-Field Reference
@@ -355,7 +355,7 @@ The top section of the single-host report establishes the physical identity of t
 | **Scan Mode Badge** | Collection profile executed: `Quick Scan` (~5s), `Lean Scan` (~15–30s), or `Full Scan` (~60–90s). | Clarifies why certain sections (e.g. SMART drive wear or thermal telemetry) may be omitted in fast scans. | [User Guide Reference](#web-ui-and-cli-operations) |
 | **Host OS Detection** | In-band operating system telemetry queried from BMC agentless interfaces: hypervisor build (e.g. `VMware ESXi 8.0.3 build-24022510`), Linux kernel, or Windows Server. | Identifies current operating environment prior to VCF 9.1 hypervisor reimaging. | [Broadcom Compatibility Guide](https://compatibilityguide.broadcom.com/) |
 | **BCG Deep Links** | Single-click links dynamically generated for the Server Platform and CPU Processor family. | Direct access to official Broadcom certified compatibility listings. | [Broadcom Compatibility Guide](https://compatibilityguide.broadcom.com/) |
-| **PII Obfuscation Badge** | Indicator displayed when data obfuscation is active (`🔒 Obfuscated Report`). Real hostnames, IPs, MACs, and serials are replaced with deterministic SHA-256 tokens. | Guarantees compliance when sharing readiness reports with external partners or Broadcom support. | [Security Architecture](SECURITY_ARCHITECTURE.md) |
+| **PII Obfuscation Badge** | Indicator displayed when data obfuscation is active (`🔒 Obfuscated Report`). Real hostnames, IPs, MACs, and serials are replaced with deterministic SHA-256 tokens. | Identifies the generated copy for transfer review. | [Security Architecture](SECURITY_ARCHITECTURE.md) |
 
 ---
 
@@ -1339,7 +1339,7 @@ The tool supports flexible IP and hostname inputs:
 - **Offline Summary Rendering & Multi-Scan Fleet Assemble (`--from-summary <path>`)**: Re-renders HTML reports instantly from saved JSON summaries or assembles entire library directories containing multiple dropped scan folders/zips without live BMC connectivity. Supports `--site <name>` tagging and `--assemble-only` execution.
 
 #### 5. Data Obfuscation & PII Anonymization (`--obfuscate`)
-When sharing reports with external hardware vendors or Broadcom support, passing `--obfuscate` activates irreversible cryptographic sanitization:
+Pass `--obfuscate` to prepare separate artifacts for transfer review. The scanner replaces selected source identities with aliases or tokens:
 - **Salted SHA-256 Hashing:** All hostnames, serial numbers, service tags, asset tags, MAC addresses, and WWPNs are replaced with deterministic hash tokens (e.g. `SN-A9030E`, `Host-12`).
 - **RFC 5737 TEST-NET Mapping:** Real IP addresses are remapped to non-routable documentation subnets (`192.0.2.x`).
 - **Log Scrubbing:** Raw Redfish JSON responses and System Event Log entries are sanitized to scrub private domain names and internal host references.

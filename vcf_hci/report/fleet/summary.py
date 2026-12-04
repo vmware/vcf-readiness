@@ -22,6 +22,7 @@ from vcf_hci.report.memory_tiering import host_memory_tiering_drives, memory_tie
 from vcf_hci.report.presentation import REPORT_UI_JS
 from vcf_hci.report.readiness import cpu_verdict_unassessed
 from vcf_hci.report.styles import FLEET_PAGE_CSS, THEME_TOGGLE_JS
+from vcf_hci.report.tls_inventory import render_tls_fleet_coverage, tls_fleet_coverage
 from vcf_hci.security.scoring import score_host_security
 from vcf_hci.storage_pcie import storage_pcie_view
 
@@ -37,8 +38,10 @@ def generate_summary_html(
     json_hcl: Optional[dict] = None,
     vinv_report=None,
     mtat_html: Optional[str] = None,
+    source_results: Optional[list] = None,
 ):
     """One-page fleet health dashboard with 13 check tiles, per-host assessment table, and failed host roster."""
+    originals = all_results if source_results is None else source_results
     all_results = [storage_pcie_view(host) for host in all_results]
     for host in all_results:
         refresh_x2apic_guidance(host)
@@ -419,10 +422,10 @@ def generate_summary_html(
     ) if obfuscated else (
         '<label style="display:inline-flex;align-items:center;gap:.4rem;cursor:pointer;font-size:.82rem;color:var(--text-muted)" title="Cosmetic in-browser view mask. For external sharing, use generated 00_OBFUSCATED_*.html reports.">'
         '<input type="checkbox" id="maskPII" style="cursor:pointer">'
-        'Obfuscate view (client-side)'
+        'Mask identifiers on screen'
         '</label>'
-        '<a id="dlObf" href="#" class="btn-link" style="display:none;margin-left:.5rem;font-size:.82rem;color:var(--primary,#60a5fa);text-decoration:none;border:1px solid var(--primary,#60a5fa);border-radius:4px;padding:.15rem .5rem" title="Download obfuscated HTML copy">&#11015; Save obfuscated copy</a>'
-        '<a id="dlObfFleet" href="#" style="margin-left:.75rem;font-size:.82rem;color:var(--ms-3dpc-color,#a78bfa);text-decoration:none;border:1px solid var(--ms-3dpc-color,#a78bfa);border-radius:4px;padding:.15rem .5rem;white-space:nowrap" title="Download a copy of this fleet summary with all host identifiers replaced by hash tokens">&#11015; Save obfuscated fleet summary</a>'
+        '<a id="dlObfFleet" href="00_OBFUSCATED_fleet_summary.html" download class="btn-link" '
+        'title="Available when an obfuscated summary was generated with the scan">Download generated obfuscated summary</a>'
     )
 
     os_th_cell = '<th title="Click to sort">Host OS<span class="sort-ind">⇅</span></th>\n    ' if has_any_host_os else ""
@@ -465,6 +468,7 @@ def generate_summary_html(
 
 
 {tiles_block}
+{render_tls_fleet_coverage(tls_fleet_coverage(all_results))}
 
 {fleet_detail_seg}
 <div{hosts_pane_open}>
@@ -510,112 +514,12 @@ def generate_summary_html(
 </div>
 <script>
 (function(){{
-  /* PII mask toggle + obfuscated download */
   var cb = document.getElementById('maskPII');
-  var dlBtn = document.getElementById('dlObf');
   if (cb) {{
     cb.addEventListener('change', function() {{
       document.querySelectorAll('.pii').forEach(function(el) {{
         el.textContent = cb.checked ? el.dataset.mask : el.dataset.real;
       }});
-      if (dlBtn) dlBtn.style.display = cb.checked ? 'inline-block' : 'none';
-    }});
-  }}
-  if (dlBtn) {{
-    dlBtn.addEventListener('click', function(e) {{
-      e.preventDefault();
-      var clone = document.documentElement.cloneNode(true);
-      clone.querySelectorAll('.executive-report-links').forEach(function(el) {{ el.remove(); }});
-      clone.querySelectorAll('.pii').forEach(function(el) {{
-        var mask = el.dataset.mask || el.textContent;
-        el.textContent = mask;
-        el.removeAttribute('data-real');
-        el.setAttribute('data-mask', mask);
-      }});
-      clone.querySelectorAll('[data-tabs-ready]').forEach(function(el) {{
-        el.removeAttribute('data-tabs-ready');
-      }});
-      clone.querySelectorAll('tbody tr td:first-child a.btn-link').forEach(function(a) {{
-        var td = a.closest('td');
-        var ipSpan = td && td.querySelector('small .pii');
-        if (ipSpan) {{
-          var safe = ipSpan.dataset.mask.replace(/[^a-zA-Z0-9._-]/g, '_');
-          a.setAttribute('href', 'reports/OBFUSCATED_' + safe + '.html');
-        }}
-      }});
-      clone.querySelectorAll('[data-href]').forEach(function(a) {{
-        var td = a.closest('td');
-        var ipSpan = td && td.querySelector('small .pii');
-        if (ipSpan) {{
-          var safe = ipSpan.dataset.mask.replace(/[^a-zA-Z0-9._-]/g, '_');
-          a.setAttribute('href', 'reports/OBFUSCATED_' + safe + '.html');
-        }}
-      }});
-      var cbClone = clone.querySelector('#maskPII');
-      if (cbClone) cbClone.checked = true;
-      var dlClone = clone.querySelector('#dlObf');
-      if (dlClone) dlClone.style.display = 'inline-block';
-      var blob = new Blob(['<!DOCTYPE html>' + clone.outerHTML], {{type: 'text/html'}});
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      var base = (window.location.pathname.split('/').pop() || '00_fleet_summary.html').replace(/^(00_)?OBFUSCATED_/i, '');
-      a.download = '00_OBFUSCATED_' + base;
-      a.href = url;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }});
-  }}
-
-  /* Standalone obfuscated fleet summary download (always visible) */
-  var dlFleetBtn = document.getElementById('dlObfFleet');
-  if (dlFleetBtn) {{
-    dlFleetBtn.addEventListener('click', function(e) {{
-      e.preventDefault();
-      var clone = document.documentElement.cloneNode(true);
-      clone.querySelectorAll('.executive-report-links').forEach(function(el) {{ el.remove(); }});
-      clone.querySelectorAll('.pii').forEach(function(el) {{
-        var mask = el.dataset.mask || el.textContent;
-        el.textContent = mask;
-        el.removeAttribute('data-real');
-        el.setAttribute('data-mask', mask);
-      }});
-      clone.querySelectorAll('[data-tabs-ready]').forEach(function(el) {{
-        el.removeAttribute('data-tabs-ready');
-      }});
-      clone.querySelectorAll('tbody tr td:first-child a.btn-link').forEach(function(a) {{
-        var td = a.closest('td');
-        var ipSpan = td && td.querySelector('small .pii');
-        if (ipSpan) {{
-          var safe = ipSpan.dataset.mask.replace(/[^a-zA-Z0-9._-]/g, '_');
-          a.setAttribute('href', 'reports/OBFUSCATED_' + safe + '.html');
-        }}
-      }});
-      clone.querySelectorAll('[data-href]').forEach(function(a) {{
-        var td = a.closest('td');
-        var ipSpan = td && td.querySelector('small .pii');
-        if (ipSpan) {{
-          var safe = ipSpan.dataset.mask.replace(/[^a-zA-Z0-9._-]/g, '_');
-          a.setAttribute('href', 'reports/OBFUSCATED_' + safe + '.html');
-        }}
-      }});
-      var cbClone = clone.querySelector('#maskPII');
-      if (cbClone) cbClone.checked = true;
-      var dlClone = clone.querySelector('#dlObf');
-      if (dlClone) dlClone.style.display = 'inline-block';
-      var fleetClone = clone.querySelector('#dlObfFleet');
-      if (fleetClone) fleetClone.style.display = 'inline-block';
-      var blob = new Blob(['<!DOCTYPE html>' + clone.outerHTML], {{type: 'text/html'}});
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      var base = (window.location.pathname.split('/').pop() || '00_fleet_summary.html').replace(/^(00_)?OBFUSCATED_/i, '');
-      a.download = '00_OBFUSCATED_' + base;
-      a.href = url;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
     }});
   }}
 
@@ -696,5 +600,10 @@ def generate_summary_html(
             extra += mtat_html
         html_content = html_content.replace('</body>', extra + '</body>')
     html_safe = html_content.encode("utf-8", errors="surrogatepass").decode("utf-8", errors="replace")
+    output = format_report_html(html_safe)
+    if obfuscated:
+        from vcf_hci.security.artifact_privacy import ArtifactPrivacyCheck
+
+        ArtifactPrivacyCheck(originals).check(os.path.basename(output_filepath), output.encode("utf-8"))
     with open(output_filepath, "w", encoding="utf-8", errors="replace") as f:
-        f.write(format_report_html(html_safe))
+        f.write(output)

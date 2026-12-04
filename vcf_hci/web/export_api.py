@@ -36,6 +36,7 @@ from vcf_hci.report.excel_export import (
     _write_xlsx,
     build_obfuscated_inventory_zip,
 )
+from vcf_hci.security.artifact_privacy import ArtifactPrivacyCheck
 from vcf_hci.summary_io import write_fleet_summary
 from vcf_hci.web.scan_worker import (
     _get_dispatch,
@@ -68,12 +69,17 @@ class ExportApiMixin(_ApiMixinBase):
         obfuscated = query.get("obfuscated", ["0"])[0] in ("1", "true")
         as_html = query.get("format", ["pdf"])[0] == "html"
         try:
+            privacy = ArtifactPrivacyCheck(results, failed_hosts) if obfuscated else None
             if obfuscated:
+                from vcf_hci.obfuscation import obfuscate_failed_hosts
                 salt = os.urandom(16).hex()
                 results = [obfuscate_host_data(host, f"Host-{index + 1}", salt) for index, host in enumerate(results)]
+                failed_hosts = obfuscate_failed_hosts(failed_hosts, salt, start_idx=len(results) + 1)
             summary = build_executive_summary(results, failed_hosts, obfuscated)
             payload = executive_html(summary).encode("utf-8") if as_html else executive_pdf(summary)
             filename = ("00_OBFUSCATED_" if obfuscated else "00_") + "executive_summary." + ("html" if as_html else "pdf")
+            if privacy is not None:
+                privacy.check(filename, payload)
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8" if as_html else "application/pdf")
             self.send_header("Content-Disposition", f'inline; filename="{filename}"' if as_html else f'attachment; filename="{filename}"')
@@ -125,6 +131,8 @@ class ExportApiMixin(_ApiMixinBase):
                 vinv_kwargs = {"vinv_snapshot": vinv_snapshot, "vinv_source_results": results}
             sheets = build_sheets_fn(export_results, failed_hosts=failed_hosts, obfuscated=is_obf, **vinv_kwargs)
             xlsx = write_xlsx_fn(sheets)
+            if is_obf:
+                ArtifactPrivacyCheck(results, failed_hosts).check(fname, xlsx)
             self.send_response(200)
             self.send_header("Content-Type",
                              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -243,6 +251,8 @@ class ExportApiMixin(_ApiMixinBase):
             gen_csv_fn = _get_dispatch("generate_fleet_summary_csv", generate_fleet_summary_csv)
             csv_str = gen_csv_fn(export_results)
             csv_bytes = csv_str.encode("utf-8")
+            if is_obf:
+                ArtifactPrivacyCheck(results).check(fname, csv_bytes)
             self.send_response(200)
             self.send_header("Content-Type", "text/csv; charset=utf-8")
             self.send_header("Content-Disposition", f'attachment; filename="{fname}"')

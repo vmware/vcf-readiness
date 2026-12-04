@@ -29,6 +29,7 @@ from vcf_hci.report.schema_registry import (
     color_for_verdict,
     strip_html,
 )
+from vcf_hci.report.tls_inventory import TLS_EXPORT_HEADERS, tls_inventory_rows
 from vcf_hci.security.metadata import get_control_title
 from vcf_hci.security.scoring import score_host_security
 
@@ -288,6 +289,11 @@ def _build_excel_sheets(
             ])
 
     sheets.append({"name": "Security_Audit", "rows": audit_rows})
+    tls_rows = tls_inventory_rows(all_results)
+    if tls_rows:
+        sheets.append({"name": "BMC_TLS_Evidence", "rows": [
+            [(header, "header") for header in TLS_EXPORT_HEADERS], *tls_rows,
+        ]})
 
     # ── Tab 12: Failed Hosts (Optional) ───────────────────────────────────────
     if failed_hosts:
@@ -497,6 +503,8 @@ def build_obfuscated_inventory_zip(
     obf_results, key = obfuscate_fleet_with_key(all_results, salt=salt)
     obf_failed = obfuscate_failed_hosts(failed_hosts, salt=salt, key=key, start_idx=len(obf_results) + 1)
     xlsx = build_inventory_xlsx_bytes(obf_results, failed_hosts=obf_failed, obfuscated=True)
+    from vcf_hci.security.artifact_privacy import ArtifactPrivacyCheck
+    ArtifactPrivacyCheck(all_results, failed_hosts).check("inventory_obfuscated.xlsx", xlsx)
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("inventory_obfuscated.xlsx", xlsx)
@@ -506,7 +514,7 @@ def build_obfuscated_inventory_zip(
         )
         zf.writestr(
             "README.txt",
-            "inventory_obfuscated.xlsx is safe to share externally.\n"
+            "Review inventory_obfuscated.xlsx before sharing.\n"
             "obfuscation_key.json contains real customer identifiers — KEEP PRIVATE.\n",
         )
     return buf.getvalue()

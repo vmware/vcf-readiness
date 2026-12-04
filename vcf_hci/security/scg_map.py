@@ -149,15 +149,14 @@ def findings_to_scg(
             continue
 
         status = _pick_status(statuses)
-        # Find matching contributing control for the chosen rolled-up status
-        matching_contrib = next((c for c in contrib if c.get("status") == status and c.get("observed") is not None), None)
-        narrative_src = matching_contrib if matching_contrib else contrib[0]
+        matching = [c for c in contrib if c.get("status") == status]
+        narrative_src = max(matching, key=lambda c: c.get("observed") is not None, default={})
         results.append({
             "scg_id": scg_id,
             "status": status,
-            "expected": narrative_src.get("expected"),
+            "expected": narrative_src.get("expected", "Assessed via contributing controls"),
             "observed": narrative_src.get("observed"),
-            "reason_code": narrative_src.get("reason_code"),
+            "reason_code": narrative_src.get("reason_code", "PROPERTY_NOT_EXPOSED"),
             "contributing_controls": contrib,
         })
 

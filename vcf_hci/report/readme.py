@@ -248,7 +248,7 @@ def generate_scan_readme(
         prefix_note = "Sanitized multi-tab" if "OBFUSCATED" in xf else "Multi-tab"
         catalog_entries.append({
             "name": xf,
-            "desc": f"{prefix_note} Microsoft Excel workbook (14 standard tabs including Summary, Decision, vCPU, vMemory, vStorage, vNetwork, vGPU, vHBA, vFirmware, vBIOS, Health_Alarms, Remediation, Security, and Security_Audit; optional Failed_Hosts tab).",
+            "desc": f"{prefix_note} Microsoft Excel workbook with 14 standard readiness and inventory tabs. Includes BMC_TLS_Evidence and Failed_Hosts tabs when applicable.",
         })
 
     for name in sorted(existing_root_files):
@@ -256,12 +256,15 @@ def generate_scan_readme(
             catalog_entries.append({"name": csv_location(name), "desc": "Component provenance or metric availability with explicit assessed/full-fleet counts."})
 
     csv_items = [
+        ("00_OBFUSCATED_bmc_tls_evidence.csv", "Sanitized BMC connection, key agreement, and certificate observations by host."),
         ("00_OBFUSCATED_fleet_summary.csv", "Sanitized cluster summary CSV with anonymous host identifiers."),
         ("00_OBFUSCATED_drives_inventory.csv", "Sanitized drives inventory CSV with scrubbed serials and addresses."),
         ("00_OBFUSCATED_nics_inventory.csv", "Sanitized network adapter CSV with normalized MAC addresses."),
         ("00_OBFUSCATED_gpus_inventory.csv", "Sanitized GPU accelerator CSV with scrubbed slot identifiers."),
         ("00_OBFUSCATED_failed_hosts.csv", "Sanitized unreachable host log with error codes."),
     ] if obfuscated else [
+        ("00_bmc_tls_evidence.csv", "BMC connection, key agreement, and certificate observations by host."),
+        ("00_OBFUSCATED_bmc_tls_evidence.csv", "Sanitized BMC connection, key agreement, and certificate observations by host."),
         ("00_fleet_summary.csv", "Cluster hardware inventory and VCF compatibility verdicts (CSV format)."),
         ("00_drives_inventory.csv", "Physical storage drives, bus types, wear endurance %, and ESA qualification."),
         ("00_nics_inventory.csv", "Network adapters, port speeds, firmware baselines, and driver compatibility."),

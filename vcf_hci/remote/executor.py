@@ -37,6 +37,7 @@ from vcf_hci.remote.guardrails import (
     sandbox_path_for_run,
     tailer_python_source,
 )
+from vcf_hci.remote.ssh_policy import required_hybrid_ssh
 
 __all__ = [
     "ActiveScanError",
@@ -219,6 +220,11 @@ def build_ssh_argv(jump: Dict[str, Any], control_path: str, remote_command: str,
     _require_host_key(jump)
 
     try:
+        hybrid_ssh = required_hybrid_ssh()
+    except ValueError as exc:
+        raise RemoteExecError(str(exc)) from exc
+
+    try:
         dial = first_pinned_address(host, port)
     except CloudMetadataBlocked as exc:
         raise RemoteExecError(
@@ -236,7 +242,7 @@ def build_ssh_argv(jump: Dict[str, Any], control_path: str, remote_command: str,
                 pass
         known_hosts_file = _ensure_known_hosts(jump, runtime_dir)
 
-    argv = ["ssh", "-T"]
+    argv = [hybrid_ssh[0] if hybrid_ssh else "ssh", "-T"]
     if batch_mode:
         argv.extend(["-o", "BatchMode=yes"])
 
@@ -248,9 +254,16 @@ def build_ssh_argv(jump: Dict[str, Any], control_path: str, remote_command: str,
 
     argv.extend([
         "-o", "HostKeyAlgorithms=ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256",
-        "-o", "ControlMaster=auto",
-        "-o", "ControlPersist=60",
-        "-o", "ControlPath=%s" % control_path,
+    ])
+    if hybrid_ssh:
+        argv.extend([
+            "-o", "KexAlgorithms=" + hybrid_ssh[1],
+            "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no",
+            "-o", "VerifyHostKeyDNS=no", "-o", "KnownHostsCommand=none", "-o", "UpdateHostKeys=no",
+        ])
+    else:
+        argv.extend(["-o", "ControlMaster=auto", "-o", "ControlPersist=60", "-o", "ControlPath=%s" % control_path])
+    argv.extend([
         "-o", "ServerAliveInterval=15",
         "-o", "ServerAliveCountMax=4",
         "-p", str(port),

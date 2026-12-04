@@ -101,8 +101,7 @@ def render_header_and_banners(
         'identical values. Hardware specifications and readiness verdicts are unchanged.</p></details>'
     ) if obfuscated else (
         '<label class="report-view-mask" title="Cosmetic in-browser mask. Use generated obfuscated reports for sharing.">'
-        '<input type="checkbox" id="maskPII"> Obfuscate view</label>'
-        '<a id="dlObf" href="#" style="display:none" class="btn-link" title="Download obfuscated HTML copy">Save obfuscated copy</a>'
+        '<input type="checkbox" id="maskPII"> Mask identifiers on screen</label>'
     )
 
     scan_data = data or {}

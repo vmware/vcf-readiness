@@ -763,10 +763,10 @@ def create_obfuscated_scan_zip_archive(
     results: Optional[list] = None,
     include_excel: Optional[bool] = None,
     include_csv: Optional[bool] = None,
+    source_results: Optional[list] = None,
 ) -> str:
     """
-    Compress exclusively sanitized/obfuscated files from `scan_dir` into an isolated
-    .zip archive, ensuring zero leakage of real IPs, serial numbers, or private metadata.
+    Package obfuscated artifacts and check the archive against available source identities.
 
     The archive contains:
       - 00_OBFUSCATED_fleet_combined.html (interactive fleet hub)
@@ -780,10 +780,13 @@ def create_obfuscated_scan_zip_archive(
 
     Returns the created zip archive path.
     """
+    from tempfile import TemporaryDirectory
+
     from vcf_hci.constants import TOOL_VERSION
+    from vcf_hci.security.artifact_privacy import ArtifactPrivacyCheck
 
     scan_dir = os.path.abspath(scan_dir)
-    scan_basename = os.path.basename(scan_dir)
+    scan_basename = sanitize_filename(os.path.basename(scan_dir))
     archive_root_name = (
         scan_basename if scan_basename.endswith("_OBFUSCATED")
         else f"{scan_basename}_OBFUSCATED"
@@ -793,6 +796,28 @@ def create_obfuscated_scan_zip_archive(
         zip_filepath = os.path.join(scan_dir, f"{archive_root_name}.zip")
     else:
         zip_filepath = os.path.abspath(zip_filepath)
+
+    originals = source_results if source_results is not None else [
+        result for result in results or [] if not result.get("obfuscated")
+    ]
+    if source_results is None and not originals:
+        from glob import glob
+
+        for filename in glob(os.path.join(scan_dir, "data", "vcf_summary_*.json")):
+            try:
+                with open(filename, encoding="utf-8") as stream:
+                    source = json.load(stream)
+            except (OSError, ValueError):
+                continue
+            if isinstance(source, dict):
+                originals.append(source)
+
+    privacy = ArtifactPrivacyCheck(originals, failed_hosts)
+    if privacy.references.contains(archive_root_name):
+        archive_root_name = "Scan_OBFUSCATED"
+        if not zip_filepath or os.path.dirname(zip_filepath) == scan_dir:
+            zip_filepath = os.path.join(scan_dir, f"{archive_root_name}.zip")
+    privacy.text(os.path.basename(zip_filepath))
 
     # 1. Determine if obfuscated results exist or can be loaded
     obf_results = results
@@ -915,9 +940,11 @@ def create_obfuscated_scan_zip_archive(
             manifest_data = None
 
     if isinstance(manifest_data, dict):
-        manifest_data = dict(manifest_data)
-        manifest_data["obfuscated"] = True
-        manifest_data.pop("contains_original_data", None)
+        manifest_data = {
+            key: manifest_data[key] for key in ("tool_version", "scanned_at", "host_count", "scan_profile")
+            if key in manifest_data
+        }
+        manifest_data.update(obfuscated=True, site="sanitized", collector_id="vcf-fleet-collector")
     else:
         rep_dir = os.path.join(scan_dir, "reports")
         n_hosts = len(obf_results) if obf_results else 0
@@ -953,53 +980,60 @@ def create_obfuscated_scan_zip_archive(
     except Exception:
         readme_content = OBFUSCATED_PACKAGE_README
 
-    with zipfile.ZipFile(zip_filepath, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        # Write root metadata files
-        zf.writestr(f"{archive_root_name}/README.txt", readme_content)
-        zf.writestr(f"{archive_root_name}/MANIFEST.json", json.dumps(manifest_data, indent=2))
+    with TemporaryDirectory(dir=os.path.dirname(zip_filepath), prefix=".obf-review-") as workdir:
+        candidate = os.path.join(workdir, "candidate.zip")
+        with zipfile.ZipFile(candidate, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            # Write root metadata files
+            zf.writestr(f"{archive_root_name}/README.txt", readme_content)
+            zf.writestr(f"{archive_root_name}/MANIFEST.json", json.dumps(manifest_data, indent=2))
 
-        # Root files: strictly starting with 00_OBFUSCATED_ or OBFUSCATED_
-        for f in sorted(os.listdir(scan_dir)):
-            if f.endswith(".zip"):
-                continue
-            abs_p = os.path.join(scan_dir, f)
-            if not os.path.isfile(abs_p):
-                continue
-            if abs_p == zip_filepath:
-                continue
-            if f.startswith("00_OBFUSCATED_") or f.startswith("OBFUSCATED_"):
-                zf.write(abs_p, arcname=f"{archive_root_name}/{f}")
+            # Root files: strictly starting with 00_OBFUSCATED_ or OBFUSCATED_
+            for f in sorted(os.listdir(scan_dir)):
+                if f.endswith(".zip"):
+                    continue
+                abs_p = os.path.join(scan_dir, f)
+                if not os.path.isfile(abs_p):
+                    continue
+                if abs_p == zip_filepath:
+                    continue
+                if f.startswith("00_OBFUSCATED_") or f.startswith("OBFUSCATED_"):
+                    zf.write(abs_p, arcname=f"{archive_root_name}/{f}")
 
-        inventory_dir = os.path.join(scan_dir, "Inventory-files")
-        if os.path.isdir(inventory_dir):
-            for name in sorted(os.listdir(inventory_dir)):
-                source = os.path.join(inventory_dir, name)
-                if name.startswith("00_OBFUSCATED_") and name.endswith(".csv") and os.path.isfile(source):
-                    zf.write(source, arcname=f"{archive_root_name}/Inventory-files/{name}")
+            inventory_dir = os.path.join(scan_dir, "Inventory-files")
+            if os.path.isdir(inventory_dir):
+                for name in sorted(os.listdir(inventory_dir)):
+                    source = os.path.join(inventory_dir, name)
+                    if name.startswith("00_OBFUSCATED_") and name.endswith(".csv") and os.path.isfile(source):
+                        zf.write(source, arcname=f"{archive_root_name}/Inventory-files/{name}")
 
-        # Include only sanitized executive artifacts, never their standard companions.
-        executive_dir = os.path.join(scan_dir, "executive reports")
-        if os.path.isdir(executive_dir):
-            for name in sorted(os.listdir(executive_dir)):
-                source = os.path.join(executive_dir, name)
-                if name in ("00_OBFUSCATED_executive_summary.html", "00_OBFUSCATED_executive_summary.pdf") and os.path.isfile(source):
-                    zf.write(source, arcname=f"{archive_root_name}/executive reports/{name}")
+            # Include only sanitized executive artifacts, never their standard companions.
+            executive_dir = os.path.join(scan_dir, "executive reports")
+            if os.path.isdir(executive_dir):
+                for name in sorted(os.listdir(executive_dir)):
+                    source = os.path.join(executive_dir, name)
+                    if name in ("00_OBFUSCATED_executive_summary.html", "00_OBFUSCATED_executive_summary.pdf") and os.path.isfile(source):
+                        zf.write(source, arcname=f"{archive_root_name}/executive reports/{name}")
 
-        # reports/ folder: strictly starting with OBFUSCATED_
-        reports_dir = os.path.join(scan_dir, "reports")
-        if os.path.isdir(reports_dir):
-            for f in sorted(os.listdir(reports_dir)):
-                abs_p = os.path.join(reports_dir, f)
-                if os.path.isfile(abs_p) and f.startswith("OBFUSCATED_"):
-                    zf.write(abs_p, arcname=f"{archive_root_name}/reports/{f}")
+            # reports/ folder: strictly starting with OBFUSCATED_
+            reports_dir = os.path.join(scan_dir, "reports")
+            if os.path.isdir(reports_dir):
+                for f in sorted(os.listdir(reports_dir)):
+                    abs_p = os.path.join(reports_dir, f)
+                    if os.path.isfile(abs_p) and f.startswith("OBFUSCATED_"):
+                        zf.write(abs_p, arcname=f"{archive_root_name}/reports/{f}")
 
-        # data/ folder: strictly starting with OBFUSCATED_
-        data_dir = os.path.join(scan_dir, "data")
-        if os.path.isdir(data_dir):
-            for f in sorted(os.listdir(data_dir)):
-                abs_p = os.path.join(data_dir, f)
-                if os.path.isfile(abs_p) and f.startswith("OBFUSCATED_"):
-                    zf.write(abs_p, arcname=f"{archive_root_name}/data/{f}")
+            # data/ folder: strictly starting with OBFUSCATED_
+            data_dir = os.path.join(scan_dir, "data")
+            if os.path.isdir(data_dir):
+                for f in sorted(os.listdir(data_dir)):
+                    abs_p = os.path.join(data_dir, f)
+                    if os.path.isfile(abs_p) and f.startswith("OBFUSCATED_"):
+                        zf.write(abs_p, arcname=f"{archive_root_name}/data/{f}")
+
+        if privacy.references.identities:
+            with open(candidate, "rb") as stream:
+                privacy.archive(stream)
+        os.replace(candidate, zip_filepath)
 
     return zip_filepath
 

@@ -213,7 +213,7 @@ def export_active_hcl_bundle(custom_bundle_path: Optional[str] = None) -> bytes:
             "source_type": source_type,
             "cpu_policy": "Built into scanner; not included in HCL data imports",
             "files": sorted(list(files) + ["bundle_metadata.json"]),
-            "sha256": {name: hashlib.sha256(raw).hexdigest() for name, raw in files.items()},
+            **bundle_manager.hcl_member_digests(files),
         }
         try:
             metadata['memory_tiering_fetched_at'] = json.loads(files['memory_tiering.json'])['fetched_at']

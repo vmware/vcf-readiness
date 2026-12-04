@@ -127,7 +127,6 @@ def build_detailed_inventory_html(
             else:
                 xlsx_bytes = build_inventory_xlsx_bytes(all_results, obfuscated=True)
                 excel_b64 = base64.b64encode(xlsx_bytes).decode("ascii")
-                obf_zip_b64 = excel_b64
                 public_excel_b64 = excel_b64
         except Exception as exc:
             logger.debug("Failed building embedded Excel base64: %s", exc)

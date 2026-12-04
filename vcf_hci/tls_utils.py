@@ -16,17 +16,95 @@ import logging
 import os
 import socket
 import ssl
+import sys
 import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional, Tuple, Union, cast
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union, cast
 
 from vcf_hci.logging_utils import create_pinned_connection
+from vcf_hci.tls_certificate import inspect_leaf_certificate
 
 logger = logging.getLogger("vcf_assess")
+_TLSObserver = Callable[[ssl.SSLSocket, bool], None]
+
+
+def tls_runtime_info() -> Dict[str, Any]:
+    """Describe the TLS runtime and the APIs visible to Python."""
+    return {
+        "python_version": ".".join(str(part) for part in sys.version_info[:3]),
+        "tls_library": ssl.OPENSSL_VERSION,
+        "group_observation_api": callable(getattr(ssl.SSLSocket, "group", None)),
+        "group_configuration_api": callable(getattr(ssl.SSLContext, "set_groups", None)),
+    }
+
+
+def tls_runtime_diagnostic() -> str:
+    runtime = tls_runtime_info()
+    group_api = "present" if runtime["group_observation_api"] else "unavailable"
+    return f"TLS runtime: {runtime['tls_library']} (Python {runtime['python_version']}, negotiated group API {group_api})"
+
+
+_HYBRID_TLS_GROUPS = ("X25519MLKEM768", "SecP384r1MLKEM1024", "SecP256r1MLKEM768")
+
+
+def require_hybrid_tls_kex(context: ssl.SSLContext) -> None:
+    """Restrict a fresh listener context to TLS 1.3 and RFC 10024 groups."""
+    configure_groups = getattr(context, "set_groups", None)
+    if not ssl.HAS_TLSv1_3 or not callable(configure_groups):
+        raise ValueError("Hybrid TLS key agreement requires TLS 1.3 and SSLContext.set_groups().")
+
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    # Require a fresh key exchange and certificate on each connection.
+    context.num_tickets = 0
+    context.options |= ssl.OP_NO_TICKET
+    supported = []
+    for group in _HYBRID_TLS_GROUPS:
+        try:
+            configure_groups(group)
+        except (NotImplementedError, ValueError, ssl.SSLError):
+            continue
+        supported.append(group)
+    if not supported:
+        raise ValueError("The TLS runtime cannot configure any supported hybrid key agreement group.")
+    try:
+        configure_groups(":".join(supported))
+    except (NotImplementedError, ValueError, ssl.SSLError) as exc:
+        raise ValueError("The TLS runtime could not enforce the hybrid key agreement group list.") from exc
+
+
+def _observe_tls_session(sock: ssl.SSLSocket, *, pinned: bool) -> Dict[str, Any]:
+    protocol = sock.version()
+    cipher = sock.cipher()
+    group = None
+    read_group = getattr(sock, "group", None)
+    if protocol and callable(read_group):
+        try:
+            group = read_group()
+        except (OSError, ValueError, NotImplementedError):
+            pass
+    try:
+        der = sock.getpeercert(binary_form=True)
+    except (OSError, ValueError, NotImplementedError):
+        der = None
+    verification = "unverified"
+    if sock.context.verify_mode != ssl.CERT_NONE:
+        verification = "ca_and_hostname" if sock.context.check_hostname else "ca_only"
+    return {
+        "protocol": protocol,
+        "cipher": cipher[0] if cipher else None,
+        "group": group or None,
+        "group_reason": None if group else "not_exposed",
+        "verification_mode": verification,
+        "pin_matched": pinned,
+        "legacy_protocol_negotiated": protocol in {"SSLv2", "SSLv3", "TLSv1", "TLSv1.1"} if protocol else None,
+        "peer_leaf": inspect_leaf_certificate(der) if der else {
+            "parse_status": "not_exposed", "subject_key": None, "signature": None,
+        },
+    }
 
 
 def normalize_thumbprint(thumbprint: str) -> str:
@@ -482,10 +560,18 @@ class MetadataPinnedHTTPConnection(http.client.HTTPConnection):
 class MetadataPinnedHTTPSConnection(MetadataPinnedHTTPConnection, http.client.HTTPSConnection):
     """Dial a metadata-checked IP and set SNI to the original host name."""
 
+    tls_observer: Optional[_TLSObserver] = None
+
     def connect(self) -> None:
         MetadataPinnedHTTPConnection.connect(self)
         server_hostname = self._tunnel_host or self.host
         self.sock = self._context.wrap_socket(self.sock, server_hostname=server_hostname)
+        pinned = self._verify_peer_pin()
+        if self.tls_observer is not None:
+            self.tls_observer(self.sock, pinned)
+
+    def _verify_peer_pin(self) -> bool:
+        return False
 
 
 class PinnedHTTPSConnection(MetadataPinnedHTTPSConnection):
@@ -500,14 +586,13 @@ class PinnedHTTPSConnection(MetadataPinnedHTTPSConnection):
         super().__init__(*args, **kwargs)
         self.pinned_thumbprints = pinned_thumbprints or {}
 
-    def connect(self) -> None:
-        super().connect()
+    def _verify_peer_pin(self) -> bool:
         if not self.pinned_thumbprints:
-            return
+            return False
 
         expected = thumbprint_for_host(self.host, self.pinned_thumbprints)
         if not expected:
-            return
+            return False
 
         der = self.sock.getpeercert(binary_form=True)
         if not der:
@@ -523,6 +608,7 @@ class PinnedHTTPSConnection(MetadataPinnedHTTPSConnection):
             raise ssl.SSLCertVerificationError(
                 f"Pinned certificate thumbprint mismatch for {self.host}: expected {formatted_expected}, got {formatted_actual}"
             )
+        return True
 
 
 class PinnedThumbprintHTTPSHandler(urllib.request.HTTPSHandler):
@@ -533,11 +619,14 @@ class PinnedThumbprintHTTPSHandler(urllib.request.HTTPSHandler):
         pinned_thumbprints: Optional[Dict[str, str]] = None,
         context: Optional[ssl.SSLContext] = None,
         check_hostname: Optional[bool] = None,
+        *,
+        tls_observer: Optional[_TLSObserver] = None,
     ):
         super().__init__(context=context, check_hostname=check_hostname)
         self.pinned_thumbprints = pinned_thumbprints or {}
         self._context = context
         self._check_hostname = check_hostname
+        self._tls_observer = tls_observer
 
     def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
         return self.do_open(cast(Any, self._build_connection), req)
@@ -552,11 +641,13 @@ class PinnedThumbprintHTTPSHandler(urllib.request.HTTPSHandler):
         check_host = getattr(self, "_check_hostname", None)
         if check_host is not None:
             kwargs["check_hostname"] = check_host
-        return PinnedHTTPSConnection(
+        conn = PinnedHTTPSConnection(
             host,
             timeout=timeout,
             **kwargs,
         )
+        conn.tls_observer = self._tls_observer
+        return conn
 
 
 class SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -581,18 +672,36 @@ class MetadataPinnedHTTPHandler(urllib.request.HTTPHandler):
 class MetadataPinnedHTTPSHandler(urllib.request.HTTPSHandler):
     """urllib HTTPS handler that dials a metadata-checked address."""
 
-    def https_open(self, req):
-        return self.do_open(self._build_connection, req)
+    def __init__(
+        self,
+        debuglevel: int = 0,
+        context: Optional[ssl.SSLContext] = None,
+        check_hostname: Optional[bool] = None,
+        *,
+        tls_observer: Optional[_TLSObserver] = None,
+    ):
+        super().__init__(debuglevel=debuglevel, context=context, check_hostname=check_hostname)
+        self._tls_observer = tls_observer
 
-    def _build_connection(self, host, timeout=300):
-        kwargs = {}
+    def https_open(self, req):
+        return self.do_open(cast(Any, self._build_connection), req)
+
+    def _build_connection(self, host: str, timeout: float = 300) -> MetadataPinnedHTTPSConnection:
+        kwargs: Dict[str, Any] = {}
         ctx = getattr(self, "_context", None)
         if ctx is not None:
             kwargs["context"] = ctx
         check_host = getattr(self, "_check_hostname", None)
         if check_host is not None:
             kwargs["check_hostname"] = check_host
-        return MetadataPinnedHTTPSConnection(host, timeout=timeout, **kwargs)
+        conn = MetadataPinnedHTTPSConnection(host, timeout=timeout, **kwargs)
+        conn.tls_observer = self._tls_observer
+        return conn
+
+
+def _direct_proxy_handler() -> urllib.request.ProxyHandler:
+    """Return a ProxyHandler that ignores HTTP(S)_PROXY for direct BMC access."""
+    return urllib.request.ProxyHandler({})
 
 
 def _direct_proxy_handler() -> urllib.request.ProxyHandler:
@@ -603,6 +712,8 @@ def _direct_proxy_handler() -> urllib.request.ProxyHandler:
 def build_bmc_opener(
     ssl_context: Optional[ssl.SSLContext] = None,
     pinned_thumbprints: Optional[Dict[str, str]] = None,
+    *,
+    tls_observer: Optional[_TLSObserver] = None,
 ) -> urllib.request.OpenerDirector:
     """Open a BMC URL on a metadata-checked address.
 
@@ -619,10 +730,11 @@ def build_bmc_opener(
             PinnedThumbprintHTTPSHandler(
                 pinned_thumbprints=pinned_thumbprints,
                 context=ssl_context,
+                tls_observer=tls_observer,
             )
         )
     else:
-        handlers.append(MetadataPinnedHTTPSHandler(context=ssl_context))
+        handlers.append(MetadataPinnedHTTPSHandler(context=ssl_context, tls_observer=tls_observer))
     return urllib.request.build_opener(*handlers)
 
 
@@ -690,6 +802,7 @@ class StdlibHTTPConnectionPool:
         self._idle_conns: List[Tuple[Union[http.client.HTTPConnection, http.client.HTTPSConnection], float]] = []
         self._total_conns = 0
         self._closed = False
+        self._first_tls_session: Optional[Dict[str, Any]] = None
 
         # Metrics and timing diagnostics
         self.connections_created = 0
@@ -709,21 +822,37 @@ class StdlibHTTPConnectionPool:
             }
             if self.pinned_thumbprints:
                 kwargs["pinned_thumbprints"] = self.pinned_thumbprints
-                return PinnedHTTPSConnection(
+                conn = PinnedHTTPSConnection(
                     self.host,
                     port=self.port,
                     **kwargs,
                 )
-            return MetadataPinnedHTTPSConnection(
-                self.host,
-                port=self.port,
-                **kwargs,
-            )
+            else:
+                conn = MetadataPinnedHTTPSConnection(self.host, port=self.port, **kwargs)
+            conn.tls_observer = self.record_tls_session
+            return conn
         return MetadataPinnedHTTPConnection(
             self.host,
             port=self.port,
             timeout=timeout,
         )
+
+    def record_tls_session(self, sock: ssl.SSLSocket, pinned: bool) -> None:
+        """Keep the first accepted HTTPS handshake across both native transports."""
+        with self._lock:
+            if self._first_tls_session is None:
+                self._first_tls_session = _observe_tls_session(sock, pinned=pinned)
+
+    def tls_inventory(self, *, legacy_ciphers: bool, minimum_version: Optional[str]) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "schema_version": 1,
+                "runtime": tls_runtime_info(),
+                "legacy_ciphers_requested": legacy_ciphers,
+                "minimum_version_requested": minimum_version,
+                "session": self._first_tls_session,
+                "session_reason": None if self._first_tls_session else "not_collected",
+            }
 
     @staticmethod
     def _is_conn_stale(conn: Union[http.client.HTTPConnection, http.client.HTTPSConnection]) -> bool:

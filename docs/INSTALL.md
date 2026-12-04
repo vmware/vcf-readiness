@@ -110,6 +110,10 @@ Copy the one-time URL printed by the server and open it on your workstation. If 
 
 Do not expose the UI on a reachable interface merely to avoid SSH forwarding. Non-loopback server mode is advanced, requires explicit remote-listener permission and TLS material, and disables local-workstation features. It is different from experimental jump-host scan execution.
 
+For an exposed HTTPS listener, add `--require-hybrid-tls` to require TLS 1.3 and a supported RFC 10024 hybrid ML-KEM group. This requires a Python TLS runtime with `SSLContext.set_groups()` and a compatible browser. Startup fails if the policy cannot be configured or the certificate and key cannot be loaded. Certificate authentication still uses the supplied certificate and the browser's trust checks.
+
+Set `VCF_READINESS_REQUIRE_HYBRID_SSH=1` in the scanner's environment to require hybrid key agreement for its pinned SSH command and transfer paths. The scanner queries the installed `ssh` client for supported algorithms, requires a fresh handshake for each connection, and rejects connections without a common hybrid algorithm. Existing host-key pins remain required. This setting governs key agreement and applies to the scanner process, including when started from the Web UI launcher environment.
+
 ## Offline and air-gapped operation
 
 Ordinary scans use packaged or existing local compatibility data and do not download HCL data automatically.

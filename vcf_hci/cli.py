@@ -12,6 +12,7 @@ Usage:
 """
 import argparse
 import getpass
+import json
 import logging
 import os
 import sys
@@ -35,7 +36,7 @@ from vcf_hci.logging_utils import (
     sanitize_filename,
     update_latest_scan_aliases,
 )
-from vcf_hci.obfuscation import obfuscate_host_data
+from vcf_hci.obfuscation import obfuscate_fleet, obfuscate_host_data
 from vcf_hci.report import (
     _build_excel_sheets,
     _generate_combined_html,
@@ -47,6 +48,7 @@ from vcf_hci.report import (
 )
 from vcf_hci.scan import scan_hosts
 from vcf_hci.summary_io import load_summary, write_fleet_summary
+from vcf_hci.tls_utils import tls_runtime_diagnostic, tls_runtime_info
 
 
 def _open_cli_vault(args: argparse.Namespace, is_non_interactive: bool):
@@ -112,6 +114,7 @@ Examples:
         """,
     )
     parser.add_argument("--version", "-v", action="version", version=f"VCF HCI Readiness Tool v{TOOL_VERSION}")
+    parser.add_argument("--tls-runtime-json", action="store_true", help="Print TLS runtime diagnostics as JSON and exit.")
     parser.add_argument("--targets", type=str, help="IP, hostname/FQDN, range (10.0.0.1-10), or CIDR (10.0.0.0/24); comma-separated list accepted")
     parser.add_argument("--username", "-u", type=str, default=None, help="BMC username")
     parser.add_argument("--password-env", type=str, default=None, help="Environment variable name containing the BMC password")
@@ -168,8 +171,8 @@ Examples:
     parser.add_argument("--obfuscate", action="store_true",
                         help="Write obfuscated report copies alongside normal reports "
                              "(IPs→Host-N, MACs/S/Ns/WWNs→hash tokens) and automatically package a "
-                             "sanitized <scan_name>_OBFUSCATED.zip containing all obfuscated deliverables, "
-                             "sub-reports, Excel, CSVs, and customer-safe README.txt.")
+                             "<scan_name>_OBFUSCATED.zip for review before sharing. The archive check compares "
+                             "supported artifacts with selected source identifiers.")
     parser.add_argument("--save-json", action="store_true",
                         help="Save raw and structured host and fleet summary JSON files for offline import or analysis")
     parser.add_argument("--include-raw", action="store_true",
@@ -194,6 +197,9 @@ Examples:
     parser.add_argument("--force-threads", action="store_true", help="Bypass automatic VPN/high-latency concurrency throttling")
     parser.add_argument("--debug", action="store_true", help="Enable verbose debug logging to vcf_assess_debug.log & summary JSONs")
     args = parser.parse_args()
+    if args.tls_runtime_json:
+        print(json.dumps(tls_runtime_info(), sort_keys=True))
+        return
     args.threads = max(1, min(96, args.threads))
 
     if args.oem:
@@ -321,13 +327,14 @@ Examples:
                 if args.obfuscate:
                     _alias = f"Host-{idx}"
                     _obf_filepath = os.path.join(outdir, f"OBFUSCATED_{_alias}.html")
-                    _obf_data = obfuscate_host_data(host_data, _alias, _obf_salt)
+                    _obf_data = obfuscate_host_data(host_data, _alias, _obf_salt, strip_raw=True)
                     generate_host_html_report(
                         _obf_data,
                         _obf_filepath,
                         json_hcl=json_hcl,
                         hcl_bundle_metadata=hcl_bundle_metadata,
                         obfuscated=True,
+                        source_data=host_data,
                     )
                     res_dict["obf_filepath"] = _obf_filepath
                     res_dict["logs"].append(f"  [🔒] Obfuscated: {_obf_filepath}")
@@ -398,8 +405,8 @@ Examples:
             if args.obfuscate:
                 try:
                     obf_summary_path = os.path.join(outdir, "00_OBFUSCATED_fleet_summary.html")
-                    obf_results = [obfuscate_host_data(r, f"Host-{i+1}", _obf_salt) for i, r in enumerate(results)]
-                    generate_summary_html(obf_results, obf_summary_path, hcl_bundle_metadata=hcl_bundle_metadata, obfuscated=True, json_hcl=json_hcl)
+                    obf_results = obfuscate_fleet(results, _obf_salt)
+                    generate_summary_html(obf_results, obf_summary_path, hcl_bundle_metadata=hcl_bundle_metadata, obfuscated=True, json_hcl=json_hcl, source_results=results)
                     print(f"  [🔒] Obfuscated Fleet Summary Dashboard: {obf_summary_path}")
                 except Exception as exc:
                     print(f"  [✗] Failed to generate obfuscated fleet summary report: {exc}")
@@ -416,8 +423,8 @@ Examples:
 
                 if args.obfuscate:
                     try:
-                        obf_results = [obfuscate_host_data(r, f"Host-{i+1}", _obf_salt) for i, r in enumerate(results)]
-                        obf_combined_path = _generate_combined_html(obf_results, obf_report_paths, outdir, obfuscated=True, json_hcl=json_hcl)
+                        obf_results = obfuscate_fleet(results, _obf_salt)
+                        obf_combined_path = _generate_combined_html(obf_results, obf_report_paths, outdir, obfuscated=True, json_hcl=json_hcl, source_results=results)
                         if obf_combined_path:
                             print(f"  [🔒] Obfuscated Combined Tabbed Report: {obf_combined_path}")
                     except Exception as exc:
@@ -446,7 +453,7 @@ Examples:
             if args.obfuscate:
                 if args.excel:
                     try:
-                        obf_results = [obfuscate_host_data(r, f"Host-{i+1}", _obf_salt) for i, r in enumerate(results)]
+                        obf_results = obfuscate_fleet(results, _obf_salt)
                         obf_sheets = _build_excel_sheets(obf_results)
                         obf_xlsx_bytes = _write_xlsx(obf_sheets)
                         obf_excel_fname = sanitize_filename(f"00_OBFUSCATED_vcf_readiness_{time.strftime('%Y%m%d_%H%M%S')}.xlsx")
@@ -459,7 +466,7 @@ Examples:
 
                 if args.csv_export:
                     try:
-                        obf_results = [obfuscate_host_data(r, f"Host-{i+1}", _obf_salt) for i, r in enumerate(results)]
+                        obf_results = obfuscate_fleet(results, _obf_salt)
                         export_all_csvs(obf_results, outdir, obfuscated=True)
                         print(f"  [🔒] Obfuscated CSV Summary: {os.path.join(outdir, 'Inventory-files', '00_OBFUSCATED_fleet_summary.csv')}")
                     except Exception as exc:
@@ -501,7 +508,7 @@ Examples:
         if args.obfuscate:
             try:
                 from vcf_hci.logging_utils import create_obfuscated_scan_zip_archive
-                obf_zip = create_obfuscated_scan_zip_archive(outdir)
+                obf_zip = create_obfuscated_scan_zip_archive(outdir, source_results=results)
                 print(f"  [📦] Obfuscated Archive: {obf_zip}")
             except Exception as exc:
                 print(f"  [✗] Failed to create obfuscated archive: {exc}")
@@ -635,6 +642,7 @@ Examples:
         else:
             scan_creds = (user, passwd)
 
+    print(tls_runtime_diagnostic(), file=sys.stderr)
     base_outdir = normalize_output_dir(args.output_dir)
 
     # Debug log checkbox — skip prompt when --debug set or non-interactive

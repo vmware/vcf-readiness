@@ -285,7 +285,7 @@ $ VCF_READINESS_CHECK_UPDATES=0 python3 vcfr_web.py --no-hcl-auto-refresh
 
 ## 6. Data Obfuscation & PII Protection
 
-When assessment reports must be shared with external Solution Architects or Broadcom engineering teams, the tool provides a comprehensive automated obfuscation engine (`--obfuscate` flag or in-app toggle).
+When assessment reports must be shared with external Solution Architects or Broadcom engineering teams, the tool can generate separate server-side obfuscated artifacts with `--obfuscate` or the corresponding scan option.
 
 ### Redacted vs. Preserved Attributes
 
@@ -305,7 +305,8 @@ When assessment reports must be shared with external Solution Architects or Broa
 ### Cryptographic Salt & Topology Integrity
 - **Per-Execution Random Salt:** A high-entropy 128-bit salt (`os.urandom(16)`) is generated for each obfuscated run.
 - **Relational Consistency:** The same real identifier within a scan batch produces the identical token across all host reports (e.g., two servers connected to the same switch port receive identical masked switch IDs `SW-A3F9B2`), preserving cluster and network switch matrix topology analysis without revealing physical infrastructure details.
-- **Interactive DOM Masking:** The display toggle can mask and unmask values without re-rendering; the original identifiers remain in that document. Use the separate obfuscated export for sharing, and review its contents. Raw captures, free-form evidence, private key bundles and hybrid VDT reports are not made safe by toggling a native report.
+- **Display masking:** The browser toggle changes text shown on screen. The standard document, including its source, attachments, and frames, remains private. Fleet download links open the separately generated obfuscated companions when those files are present. Use the obfuscated artifacts for transfer review and keep reverse-mapping keys local.
+- **Artifact checks:** The scan package and selected export endpoints compare supported rendered content and member names against identities learned from available source summaries. These checks have a defined source and format scope. Review unclassified OEM data, plugins, raw captures, and any output prepared without source evidence before sharing.
 - **Local Review:** Security auditors can inspect the report generators and create approved synthetic or obfuscated output locally before assessing production targets.
 
 ---

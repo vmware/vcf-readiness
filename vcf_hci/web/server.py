@@ -51,6 +51,7 @@ from vcf_hci.report.excel_export import (  # noqa: F401
 )
 from vcf_hci.report.fleet.combined import _generate_combined_html  # noqa: F401
 from vcf_hci.scan import scan_hosts  # noqa: F401
+from vcf_hci.tls_utils import require_hybrid_tls_kex, tls_runtime_diagnostic, tls_runtime_info
 from vcf_hci.web import vault_session
 from vcf_hci.web.api_mixin import ApiMixin
 from vcf_hci.web.desktop import (  # noqa: F401
@@ -1190,12 +1191,24 @@ def make_server(
     tls_key: Optional[str] = None,
     plugins_dir: Optional[str] = None,
     cert_san_names: Optional[set] = None,
+    *,
+    require_hybrid_tls: bool = False,
 ) -> _ThreadingHTTPServer:
     """Create a ThreadingHTTPServer bound to the given host and port.
 
     When ``tls_cert`` and ``tls_key`` are set, the listening socket is wrapped
-    with TLS 1.2+ and ``server.tls_enabled`` is True.
+    with TLS 1.2+ and ``server.tls_enabled`` is True. Hybrid mode requires
+    TLS 1.3 and a supported hybrid key agreement group.
     """
+    if require_hybrid_tls and not (tls_cert and tls_key):
+        raise ValueError("Hybrid TLS policy requires a listener certificate and private key.")
+    ctx = None
+    if tls_cert and tls_key:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        if require_hybrid_tls:
+            require_hybrid_tls_kex(ctx)
+        ctx.load_cert_chain(certfile=tls_cert, keyfile=tls_key)
     server = _ThreadingHTTPServer(
         (host, port),
         AppHandler,
@@ -1220,11 +1233,8 @@ def make_server(
     # Session-keyed for future multi-session hardening; beta still mints one session.
     server.vinv_job = {}
     server.vinv_library = VinvLibrary()
-    if tls_cert and tls_key:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    if ctx is not None:
         try:
-            ctx.load_cert_chain(certfile=tls_cert, keyfile=tls_key)
             server.socket = ctx.wrap_socket(server.socket, server_side=True)
         except Exception:
             server.server_close()
@@ -1276,6 +1286,7 @@ def main() -> None:
     parser.add_argument(
         "--no-browser", action="store_true", help="Do not automatically open the default web browser"
     )
+    parser.add_argument("--tls-runtime-json", action="store_true", help="Print TLS runtime diagnostics as JSON and exit.")
     parser.add_argument(
         "--import-hcl", type=str, default=None, help="Path to offline air-gapped dark-site HCL zip bundle"
     )
@@ -1295,6 +1306,11 @@ def main() -> None:
         "--tls-key", type=str, default=None, help="PEM private key matching --tls-cert. Required with --allow-remote or a non-loopback --bind."
     )
     parser.add_argument(
+        "--require-hybrid-tls", action="store_true",
+        help=("Require TLS 1.3 hybrid ML-KEM key agreement on the exposed Web UI listener. "
+              "Requires runtime group configuration support and a compatible browser."),
+    )
+    parser.add_argument(
         "--oem", action="store_true", help="Launch in OEM Import Mode: presets deep Redfish crawl, raw JSON capture, and 15m timeouts"
     )
     parser.add_argument(
@@ -1310,6 +1326,9 @@ def main() -> None:
         help="Keep startup HCL data offline; disable the background public BCG refresh",
     )
     args = parser.parse_args()
+    if args.tls_runtime_json:
+        print(json.dumps(tls_runtime_info(), sort_keys=True))
+        return
     from vcf_hci.hcl.memory_tiering import PREVIEW_ENV
     if args.nvme_namespace_preview:
         os.environ[PREVIEW_ENV] = "1"
@@ -1333,6 +1352,8 @@ def main() -> None:
         sys.exit(1)
 
     exposed = listener_requires_tls(args.bind, args.allow_remote)
+    if args.require_hybrid_tls and not exposed:
+        parser.error("--require-hybrid-tls requires an exposed HTTPS listener.")
     allow_hosts = {_normalise_host(value) for value in args.allow_host}
     if "" in allow_hosts:
         print("\n  [✗] SECURITY BLOCK: --allow-host requires a hostname or IP address.\n", file=sys.stderr)
@@ -1411,6 +1432,7 @@ def main() -> None:
             tls_key=args.tls_key if exposed else None,
             plugins_dir=args.plugins_dir,
             cert_san_names=cert_san_names,
+            require_hybrid_tls=args.require_hybrid_tls,
         )
     except (OSError, ssl.SSLError, ValueError) as exc:
         print(f"\n  [✗] SECURITY BLOCK: could not start the TLS listener: {exc}\n", file=sys.stderr)
@@ -1437,6 +1459,7 @@ def main() -> None:
     start_hcl_refresh(disabled=args.no_hcl_auto_refresh, imported_bundle=args.import_hcl)
 
     print("\n  VCF Readiness Assessment")
+    print(f"  {tls_runtime_diagnostic()}")
     print("  ─────────────────────────────────────────────────────")
     if gap_warning:
         print(_indented_warning(gap_warning))
@@ -1445,7 +1468,8 @@ def main() -> None:
         print(_indented_warning(allow_remote_warning))
         print("  ─────────────────────────────────────────────────────")
     if server.tls_enabled:
-        print("  [!] Remote Web UI is HTTPS (TLS 1.2+).")
+        tls_mode = "TLS 1.3 with hybrid ML-KEM key agreement" if args.require_hybrid_tls else "TLS 1.2+"
+        print(f"  [!] Remote Web UI is HTTPS ({tls_mode}).")
         print("      The launch URL works once. After the browser loads, it stops working.")
         print(f"      Certificate SHA-256: {fingerprint}")
         print("      Confirm that fingerprint before entering BMC passwords.")

@@ -18,6 +18,7 @@ from vcf_hci.report.helpers import _h
 from vcf_hci.report.inventory_tables import clean_model_code, summarize_fc_hbas
 from vcf_hci.report.memory_tiering import host_memory_tiering_drives, memory_tiering_count_badge
 from vcf_hci.report.readiness import cpu_verdict_unassessed
+from vcf_hci.report.tls_inventory import render_tls_fleet_coverage, tls_fleet_coverage
 from vcf_hci.security.scoring import score_host_security
 from vcf_hci.storage_pcie import storage_pcie_view
 from vcf_hci.ui_clarity import icon_html
@@ -299,10 +300,10 @@ def build_combined_summary(
         header_controls = (
             '<p style="text-align:right;margin-bottom:1rem">'
             '<label style="font-size:.82rem;cursor:pointer;user-select:none">'
-            '<input type="checkbox" id="maskPII"> Obfuscate report'
+            '<input type="checkbox" id="maskPII"> Mask identifiers on screen'
             '</label>'
-            '<a id="dlObf" href="#" class="btn-link" style="display:none;margin-left:.5rem;font-size:.82rem;color:var(--primary,#60a5fa);text-decoration:none;border:1px solid var(--primary,#60a5fa);border-radius:4px;padding:.15rem .5rem" title="Download obfuscated HTML copy">&#11015; Save obfuscated copy</a>'
-            '<a id="dlObfCombined" href="#" style="margin-left:.75rem;font-size:.82rem;color:var(--ms-3dpc-color,#a78bfa);text-decoration:none;border:1px solid var(--ms-3dpc-color,#a78bfa);border-radius:4px;padding:.15rem .5rem;white-space:nowrap" title="Download a copy of this combined report with all host identifiers replaced by hash tokens">&#11015; Save obfuscated combined report</a>'
+            '<a id="dlObfCombined" href="00_OBFUSCATED_fleet_combined.html" download class="btn-link" '
+            'title="Available when an obfuscated combined report was generated with the scan">Download generated obfuscated combined report</a>'
             '&nbsp;&nbsp;<button id="themeToggle" title="Toggle dark/light mode">🌙 Dark</button>'
             '</p>'
         )
@@ -336,6 +337,7 @@ def build_combined_summary(
 <h1 style="display:flex;align-items:center">{MARK_SVG}{summary_title}</h1>
 <p class="report-fleet-subtitle">{n_hosts} host(s) assessed — use Find host or Jump to Host for full detail.</p>
 {tiles_html}
+{render_tls_fleet_coverage(tls_fleet_coverage(all_results))}
 {slow_bmc_alert_html}
 {fleet_detail_seg}
 <div{hosts_pane_open}>

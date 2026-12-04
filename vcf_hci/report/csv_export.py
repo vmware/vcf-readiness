@@ -25,6 +25,7 @@ from vcf_hci.report.schema_registry import (
     FLEET_SUMMARY_FIELDS,
     strip_html,
 )
+from vcf_hci.report.tls_inventory import TLS_EXPORT_HEADERS, tls_inventory_rows
 from vcf_hci.storage_capacity import drive_capacity_display
 
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -437,6 +438,17 @@ def export_all_csvs(
                 failed_hosts = obfuscate_failed_hosts(failed_hosts, salt=_salt, start_idx=len(results) + 1)
 
     artifacts = {}
+    tls_rows = tls_inventory_rows(results)
+    if tls_rows:
+        path = os.path.join(outdir, sanitize_filename(prefix + "bmc_tls_evidence.csv"))
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, lineterminator="\n")
+            writer.writerow(TLS_EXPORT_HEADERS)
+            writer.writerows([
+                "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
+                for value in row
+            ] for row in tls_rows)
+        artifacts["bmc_tls_evidence_csv"] = path
     for key, suffix, generator in (
         ("component_evidence_csv", "component_evidence.csv", generate_component_evidence_csv),
         ("telemetry_completeness_csv", "telemetry_completeness.csv", generate_telemetry_completeness_csv),

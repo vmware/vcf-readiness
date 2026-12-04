@@ -41,7 +41,7 @@ from vcf_hci.logging_utils import (
     sanitize_filename,
     update_latest_scan_aliases,
 )
-from vcf_hci.obfuscation import obfuscate_host_data
+from vcf_hci.obfuscation import obfuscate_fleet
 from vcf_hci.protocol import detect_management_protocol, probe_fleet_network_latency
 from vcf_hci.report import (
     _build_excel_sheets,
@@ -715,7 +715,7 @@ def scan_hosts(
 
         _obf_sum = ""
         obf_results = (
-            [obfuscate_host_data(r, f"Host-{i+1}", _obf_salt) for i, r in enumerate(results)]
+            obfuscate_fleet(results, _obf_salt)
             if (obfuscate and n >= 1)
             else None
         )
@@ -728,6 +728,7 @@ def scan_hosts(
                         _obf_sum,
                         hcl_bundle_metadata=hcl_bundle_metadata,
                         obfuscated=True,
+                        source_results=results,
                         json_hcl=json_hcl,
                         failed_hosts=failed_hosts,
                     )
@@ -742,6 +743,7 @@ def scan_hosts(
                         obf_report_paths,
                         outdir,
                         obfuscated=True,
+                        source_results=results,
                         json_hcl=json_hcl,
                     )
                     if _obf_fleet_path:
@@ -856,6 +858,7 @@ def scan_hosts(
                     outdir,
                     failed_hosts=timed_out_hosts,
                     results=obf_results,
+                    source_results=results,
                 )
                 _log(f"[📦] Obfuscated archive (sanitized) →  {os.path.basename(obf_zip_path)}")
             except Exception as exc:

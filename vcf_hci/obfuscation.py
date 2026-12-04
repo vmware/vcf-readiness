@@ -1,8 +1,7 @@
 """
 VCF Readiness Tool — PII obfuscation helpers.
 
-Replaces IPs, MACs, serial numbers, and WWNs with deterministic hash tokens
-so reports can be shared externally without exposing customer data.
+Replaces selected source identifiers in report and export data.
 """
 from __future__ import annotations
 
@@ -22,6 +21,7 @@ from vcf_hci.security.redaction import (
     obfuscate_security_data,
     redact_security_findings,
 )
+from vcf_hci.security.source_identities import network_id
 
 
 class ObfuscationKey:
@@ -61,7 +61,8 @@ def _obf_hash(salt: str, value: str, length: int = 8) -> str:
 
 def _obf_mac(salt: str, value: str) -> str:
     """Hash a MAC address to a locally-administered MAC (02: prefix)."""
-    h = _obf_hash(salt, value, 10)
+    canonical = network_id(value)
+    h = _obf_hash(salt, canonical if re.fullmatch(r"[0-9a-f]{12}", canonical) else value, 10)
     return f"02:{h[0:2]}:{h[2:4]}:{h[4:6]}:{h[6:8]}:{h[8:10]}"
 
 
@@ -69,7 +70,7 @@ def _obf_wwn(salt: str, value: str) -> str:
     """Hash a WWN/WWPN to an 8-byte colon-separated token."""
     if not value or str(value).strip() in ("", "N/A", "Unknown", "—", "REDACTED"):
         return str(value or "")
-    h = _obf_hash(salt, value, 16)
+    h = _obf_hash(salt, network_id(value), 16)
     return ":".join(h[i:i+2] for i in range(0, 16, 2))
 
 
@@ -143,12 +144,20 @@ _EUI_RE = re.compile(r"\beui\.[0-9a-fA-F]{16}\b", re.IGNORECASE)
 def obfuscate_identity_references(
     data: dict, host_alias: str, salt: str,
     identity_source: Optional[dict] = None, key: Optional[ObfuscationKey] = None,
+    aliases: Optional[Dict[str, str]] = None,
 ) -> dict:
     """Scrub embedded references, optionally using original captured identity evidence."""
     source = identity_source if identity_source is not None else data
     def identity_token(kind: str, value: str) -> str:
         if kind == "mac":
             token = _obf_mac(salt, value)
+        elif kind == "wwn":
+            digits = network_id(value)
+            digest = _obf_wwn(salt, digits).replace(":", "").lower()
+            separator = ":" if ":" in value else "-" if "-" in value else ""
+            token = separator.join(digest[i:i + 2] for i in range(0, len(digest), 2))
+        elif kind == "organization":
+            token = "Example Org " + _obf_hash(salt, value.strip().lower(), 12)
         elif kind == "domain":
             token = "rainpole.net"
         elif kind == "hostname":
@@ -167,7 +176,7 @@ def obfuscate_identity_references(
             key.record(kind, value, token)
         return token
 
-    return scrub_identity_references(source, data, identity_token)
+    return scrub_identity_references(source, data, identity_token, aliases)
 
 
 def obfuscate_host_data(
@@ -177,8 +186,9 @@ def obfuscate_host_data(
     key: Optional[ObfuscationKey] = None,
     strip_raw: bool = False,
     identity_source: Optional[dict] = None,
+    identity_aliases: Optional[Dict[str, str]] = None,
 ) -> dict:
-    """Return a deep copy of *data* with all customer-identifying fields replaced.
+    """Return a deep copy of *data* with selected customer identifiers replaced.
 
     Using the same *salt* across multiple hosts ensures identical real values
     (e.g. the same network switch chassis ID) produce the same token in every
@@ -647,6 +657,31 @@ def obfuscate_host_data(
     if "bmc_security_findings" in d and isinstance(d["bmc_security_findings"], list):
         d["bmc_security_findings"] = redact_security_findings(d["bmc_security_findings"])
 
+    tls_inventory = d.get("bmc_tls_inventory")
+    if isinstance(tls_inventory, dict):
+        safe_tls = obfuscate_security_data(
+            tls_inventory, host_alias=host_alias, salt=salt, key=key,
+            real_host=real_host_orig, real_ip=real_ip_orig, real_sn=real_sn_orig,
+        )
+        session = tls_inventory.get("session")
+        safe_session = safe_tls.get("session")
+        if isinstance(session, dict) and isinstance(safe_session, dict):
+            # Keep the boolean pin outcome and numeric OIDs. The general scrubber
+            # treats PIN keys as secret and can mistake a dotted OID for an address.
+            if isinstance(session.get("pin_matched"), bool):
+                safe_session["pin_matched"] = session["pin_matched"]
+            leaf = session.get("peer_leaf")
+            safe_leaf = safe_session.get("peer_leaf")
+            if isinstance(leaf, dict) and isinstance(safe_leaf, dict):
+                for kind in ("subject_key", "signature"):
+                    original, scrubbed = leaf.get(kind), safe_leaf.get(kind)
+                    if isinstance(original, dict) and isinstance(scrubbed, dict):
+                        for field in ("algorithm_oid", "parameters_oid"):
+                            oid = original.get(field)
+                            if isinstance(oid, str) and len(oid) <= 128 and re.fullmatch(r"[0-2](?:\.[0-9]+){2,}", oid):
+                                scrubbed[field] = oid
+        d["bmc_tls_inventory"] = safe_tls
+
     if raw_cap and isinstance(raw_cap, dict) and not strip_raw:
         try:
             raw_json_str = json.dumps(raw_cap)
@@ -720,9 +755,36 @@ def obfuscate_host_data(
         ]
     if d.get("server_group_host_id"):
         d["server_group_host_id"] = "asset_" + _obf_hash(salt, str(d["server_group_host_id"]), 32)
-    d = obfuscate_identity_references(d, host_alias, salt, identity_source=identity_source if identity_source is not None else data, key=key)
+    aliases = dict(identity_aliases or {})
+    for original, alias in ((real_host_orig, host_alias), (real_ip_orig, host_alias),
+                            (real_sn_orig, si["serial_number"]), (real_tag_orig, si["asset_tag"])):
+        if isinstance(original, str) and len(original) >= 4:
+            aliases[original.lower()] = alias
+    d = obfuscate_identity_references(
+        d, host_alias, salt, identity_source=identity_source if identity_source is not None else data,
+        key=key, aliases=aliases,
+    )
     d["obfuscated"] = True
     return d
+
+
+def obfuscate_fleet(
+    all_results: List[dict], salt: str, key: Optional[ObfuscationKey] = None,
+) -> List[dict]:
+    """Use one set of host aliases when scrubbing references between fleet members."""
+    aliases: Dict[str, str] = {}
+    for index, host in enumerate(all_results, 1):
+        system = host.get("system") or {}
+        for fields, names in ((system, ("ip", "bmc_ip", "hostname", "dns_name")),
+                              (host, ("host", "ip", "bmc_ip", "target"))):
+            for name in names:
+                original = fields.get(name)
+                if isinstance(original, str) and len(original) >= 4:
+                    aliases.setdefault(original.lower(), f"Host-{index}")
+    return [
+        obfuscate_host_data(host, f"Host-{index}", salt, key=key, strip_raw=True, identity_aliases=aliases)
+        for index, host in enumerate(all_results, 1)
+    ]
 
 
 def obfuscate_fleet_with_key(
@@ -732,11 +794,7 @@ def obfuscate_fleet_with_key(
     """Return (obf_results, ObfuscationKey) for Excel ZIP export."""
     salt = salt or os.urandom(16).hex()
     key = ObfuscationKey(salt)
-    out = []
-    for i, r in enumerate(all_results or []):
-        alias = f"Host-{i+1}"
-        out.append(obfuscate_host_data(r, alias, salt, key=key))
-    return out, key
+    return obfuscate_fleet(all_results or [], salt, key), key
 
 
 def obfuscate_failed_hosts(

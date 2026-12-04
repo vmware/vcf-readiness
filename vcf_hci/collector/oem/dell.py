@@ -522,6 +522,9 @@ class DellCollector(GenericCollector):
     def oem_sku(self, sys_data: dict) -> str:
         """Dell iDRAC populates System.SKU with the Service Tag (e.g. 7SBKS13).
         Ignore SKU if it matches SerialNumber or 7-character Service Tag pattern.
+
+        Fixture scrubbing should treat a SKU that matches the source serial or
+        service tag as an identity reference. Preserve genuine product SKUs.
         """
         sys_data = sys_data or {}
         sku = str(sys_data.get("SKU") or "").strip().upper()
@@ -654,7 +657,14 @@ class DellCollector(GenericCollector):
         return result
 
     def oem_drive_metrics(self, drive_json: dict) -> dict:
-        """Read Dell physical disk telemetry metrics from Oem.Dell.DellPhysicalDisk and DellNVMeSMARTAttributes."""
+        """Read Dell physical disk telemetry metrics from Oem.Dell.DellPhysicalDisk and DellNVMeSMARTAttributes.
+
+        Captured iDRAC responses can carry PredictiveFailureState as text. This
+        hook accepts that form and JSON booleans. Numeric telemetry such as
+        OperationHours and AvailableSparePercent also accepts numeric strings.
+        Preserve the original JSON types and spellings in replay fixtures so
+        these conversions remain exercised at the collector boundary.
+        """
         dell_oem = get_nested(drive_json, "Oem", "Dell", "DellPhysicalDisk", default={})
         res = {}
         if isinstance(dell_oem, dict):

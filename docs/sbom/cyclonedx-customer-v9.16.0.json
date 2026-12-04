@@ -2,15 +2,15 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:a988aac7-bca2-46c1-a804-f7062dfaa4e8",
+  "serialNumber": "urn:uuid:00f228ec-4bea-4f8c-8934-56b62f2c50a6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-03T05:01:08Z",
+    "timestamp": "2026-12-04T05:14:05Z",
     "tools": [
       {
         "vendor": "Broadcom / VMware",
         "name": "vcf-readiness-sbom-generator",
-        "version": "9.15.1"
+        "version": "9.16.0"
       }
     ],
     "authors": [
@@ -19,10 +19,10 @@
       }
     ],
     "component": {
-      "bom-ref": "vcf-readiness@9.15.1",
+      "bom-ref": "vcf-readiness@9.16.0",
       "type": "application",
       "name": "vcf-readiness",
-      "version": "9.15.1",
+      "version": "9.16.0",
       "description": "Observed sanitized source snapshot; not a binary-runtime or published-release attestation.",
       "supplier": {
         "name": "Broadcom / VMware"
@@ -31,19 +31,19 @@
     "properties": [
       {
         "name": "vcfr:source-inventory-sha256",
-        "value": "544d899a5750bc04a656f68793cc3f9ddb184c3ef80dced3c2fb9c9f5f408a4e"
+        "value": "ef08de8f89cc8fecacef47af5c098cf1bc8961ac8ed8d83db36430959271273e"
       }
     ]
   },
   "components": [
     {
-      "bom-ref": "vcf_hci@9.15.1",
+      "bom-ref": "vcf_hci@9.16.0",
       "type": "application",
       "name": "vcf_hci",
-      "version": "9.15.1",
+      "version": "9.16.0",
       "description": "Observed source snapshot; no required pip packages. Optional vault AES packages and operator-supplied VDT are not implied by source inclusion.",
       "scope": "required",
-      "purl": "pkg:pypi/vcf-readiness@9.15.1",
+      "purl": "pkg:pypi/vcf-readiness@9.16.0",
       "licenses": [
         {
           "license": {
@@ -155,7 +155,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "cce68b60b390b751fc4f78e9b5718f8173fffcab5e683665fbdd9a54bf466e3a"
+          "content": "ee576caf6830cb7499b7af7ded9ef3d003cd8a023ea8eb18c602abfb5ece2e44"
         }
       ]
     },
@@ -199,7 +199,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ce1c7feaaafeb85b0dde0370c8f8486f77a30d40ea49ded48a2ecb11badfb6f0"
+          "content": "53e1cb77b732d18468ff68680dd5efb0e9496ab7e8dc91760a41c9b5e6e98870"
         }
       ]
     },
@@ -254,7 +254,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a4492f00a976cb73589bea74865b289b43201446bf044b939e61cd859584bf2"
+          "content": "887210d6638970020eb6419f720d59064ffd382665f54fe834133cb6277b896e"
         }
       ]
     },
@@ -353,7 +353,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "47dd32165ddf75ebf8809f3b80bbf3f5d3e86797136e7697119b748cdfbabbce"
+          "content": "fcb28f8ccd3045660ebb3b277f09d97b9194bea489d6d3175f82127e62061d82"
         }
       ]
     },
@@ -364,7 +364,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "519808e2cec1d696809df926a4ca2f53db59687968d0b59a12a1cfe5b7559493"
+          "content": "4d758606d6ba135c7cb6e97c3145005558d28ef9001df854cd665975f0c54ca4"
         }
       ]
     },
@@ -1101,7 +1101,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "efd4dd3d7be6aa71c932f1eadd304a76468e900f29d1a8f58b94bf359e258c29"
+          "content": "90e123e82ee5ed5135745cce496673dfa246b137502383de1dc2c5ac9078c34f"
         }
       ]
     },
@@ -1123,7 +1123,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c24b6ecab6cc35327ddb0d63138d1a70eb1767a2cd5e0b38ddc5700661bf4e6b"
+          "content": "aba11cd2db35cb0f7d1a53b3d22be6446f107c84eca3b79aa55288034f8c658c"
         }
       ]
     },
@@ -1200,7 +1200,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "db407ddd3f38996141afa45516814feb65e804254467584fd0e6a22aedb3fff1"
+          "content": "3dc67bdee049a65de9aa279fda887037dc026c0f984be847f0c7e5e2dbd7376e"
         }
       ]
     },
@@ -1519,7 +1519,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c129014e39fd90ad5d564fb4939bf314947a1baa7b6b56349f27bd6494fcb806"
+          "content": "4f4a90e9cfb82820fb895286ea6ceab007b76017374f9cd643906d24bd1c8006"
         }
       ]
     },
@@ -1585,7 +1585,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f32e8e06a4c11324b77eea77e0941e34fbc0b392fdf6f03337466dda87834033"
+          "content": "9f0aa4bf1bc41822352ace470a1adebb7754535a03d574cadc18d4a8b8e73ba7"
         }
       ]
     },
@@ -1673,7 +1673,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "87675bde0050703ad86ca452f6b5a43e975c535531de5ce2e2e4aeb6f1d89c88"
+          "content": "e0acf6f98ff681f5e86c4d53be0b5fc5630ea65bbe2a6de9e39e49430bce80ff"
         }
       ]
     },
@@ -1783,7 +1783,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3771363534cdfd640b87823b301e6021e0f0afed21fb2bb8596966e59a285710"
+          "content": "46319ea3dfe05569314e7f34b995cf554e735fe408287e6fb3cf587de6f9cf98"
         }
       ]
     },
@@ -1882,7 +1882,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7bdfe75207a75740d3f50eebed107b3767c3d301c41e6261a39edf75e437467b"
+          "content": "ca391fdcf7a0d9c74272000e8880ae8da5f7de3407a104d6a0d2bc6540722511"
         }
       ]
     },
@@ -2201,7 +2201,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "aba5b283304da9f095f5e6d630c06f504973b8cd2f9938c4bbefeff8466eeb25"
+          "content": "48f24fc8d561b3006632ce131e7e79f53f76b9db475947020217fee25cca56de"
         }
       ]
     },
@@ -2410,7 +2410,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b8a495dfd080e84bf67210dca567e3db05a8d9c88dc358f2be8b9f2bf1377f1f"
+          "content": "a7e84b969d38a898ae1f5858ef1905cbcd1a81252f33d0436e81a2fc0ddd3409"
         }
       ]
     },
@@ -2443,7 +2443,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "30a07137bd123cd81ae6aa9433d9d1a48d71eb92d6d6279d7aafccf5cbd4bdfe"
+          "content": "b3b0b62094f365da34870ddb859af5ffc41775d8875835b4397183bad1b6f3c2"
         }
       ]
     },
@@ -2520,7 +2520,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9ff83312a526e25b780a637f2593f450e6a6cb57e8a6b265794aa2d7878de46b"
+          "content": "2cac06c9904106f4c6870019fa8d1ba7a0d5a696a1f5bfc2a95701393d04526e"
         }
       ]
     },
@@ -2542,7 +2542,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ad2f2be61b54c842c06f2922eccf272671e03f7edda9918f8d4eef6a3a21fe91"
+          "content": "ee1659978d44f47a1e643a8a7805ec80677f635f16f67b269726df4006eda6ee"
         }
       ]
     },
@@ -3147,7 +3147,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e5c4173e5b74845298c93d08cb452e8eec8c36464bbdf0e4f606957c86f88e7b"
+          "content": "bd2bc0e9a10f113c697f44aea0755e516c8dddbf9deb0e16b100230ffcf41ed3"
         }
       ]
     },
@@ -3187,6 +3187,17 @@
     {
       "bom-ref": "file-277",
       "type": "file",
+      "name": "vcf_hci/remote/ssh_policy.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6742eb786e7bcb0d1c88fe639894cd6ce775a6bf568550a7bcb40725230a4621"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-278",
+      "type": "file",
       "name": "vcf_hci/remote/ssh_target.py",
       "hashes": [
         {
@@ -3196,7 +3207,7 @@
       ]
     },
     {
-      "bom-ref": "file-278",
+      "bom-ref": "file-279",
       "type": "file",
       "name": "vcf_hci/report/README.md",
       "hashes": [
@@ -3207,7 +3218,7 @@
       ]
     },
     {
-      "bom-ref": "file-279",
+      "bom-ref": "file-280",
       "type": "file",
       "name": "vcf_hci/report/__init__.py",
       "hashes": [
@@ -3218,7 +3229,7 @@
       ]
     },
     {
-      "bom-ref": "file-280",
+      "bom-ref": "file-281",
       "type": "file",
       "name": "vcf_hci/report/clarity.py",
       "hashes": [
@@ -3229,7 +3240,7 @@
       ]
     },
     {
-      "bom-ref": "file-281",
+      "bom-ref": "file-282",
       "type": "file",
       "name": "vcf_hci/report/components.py",
       "hashes": [
@@ -3240,18 +3251,18 @@
       ]
     },
     {
-      "bom-ref": "file-282",
+      "bom-ref": "file-283",
       "type": "file",
       "name": "vcf_hci/report/csv_export.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7780985218d8d3634268e299c06c7e944d4fdb290c13dd4b498deb1343358f20"
+          "content": "aaf6558c1e37efb4b77cd5e22ab07dbc6b49187c6c1abb47660313e66e02085b"
         }
       ]
     },
     {
-      "bom-ref": "file-283",
+      "bom-ref": "file-284",
       "type": "file",
       "name": "vcf_hci/report/disclosures.py",
       "hashes": [
@@ -3262,7 +3273,7 @@
       ]
     },
     {
-      "bom-ref": "file-284",
+      "bom-ref": "file-285",
       "type": "file",
       "name": "vcf_hci/report/drive_alerts.py",
       "hashes": [
@@ -3273,7 +3284,7 @@
       ]
     },
     {
-      "bom-ref": "file-285",
+      "bom-ref": "file-286",
       "type": "file",
       "name": "vcf_hci/report/evidence_inventory.py",
       "hashes": [
@@ -3284,29 +3295,29 @@
       ]
     },
     {
-      "bom-ref": "file-286",
+      "bom-ref": "file-287",
       "type": "file",
       "name": "vcf_hci/report/excel_export.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "9588424bdf1876b32c5140c9a05fc99629f2e0a42ad2b7bc118b7816a5bf08ad"
-        }
-      ]
-    },
-    {
-      "bom-ref": "file-287",
-      "type": "file",
-      "name": "vcf_hci/report/executive.py",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "c66dabfb9cfaf017b79f1ac596b35f7fec4e177a547963720c9087ebf2c7f062"
+          "content": "1c24ff14215f543b442e0b130bceac2a3b6de40778db2e70d7ba642e85866dd4"
         }
       ]
     },
     {
       "bom-ref": "file-288",
+      "type": "file",
+      "name": "vcf_hci/report/executive.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "75249e5ba9ff10afb4d4ded5001a62ef63af8dfb7ed8c44008a50fcf1f5474fd"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-289",
       "type": "file",
       "name": "vcf_hci/report/explorer_link.py",
       "hashes": [
@@ -3317,7 +3328,7 @@
       ]
     },
     {
-      "bom-ref": "file-289",
+      "bom-ref": "file-290",
       "type": "file",
       "name": "vcf_hci/report/firmware_identity.py",
       "hashes": [
@@ -3328,7 +3339,7 @@
       ]
     },
     {
-      "bom-ref": "file-290",
+      "bom-ref": "file-291",
       "type": "file",
       "name": "vcf_hci/report/firmware_readiness.py",
       "hashes": [
@@ -3339,7 +3350,7 @@
       ]
     },
     {
-      "bom-ref": "file-291",
+      "bom-ref": "file-292",
       "type": "file",
       "name": "vcf_hci/report/fleet/__init__.py",
       "hashes": [
@@ -3350,40 +3361,40 @@
       ]
     },
     {
-      "bom-ref": "file-292",
+      "bom-ref": "file-293",
       "type": "file",
       "name": "vcf_hci/report/fleet/combined.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bf2181243985d110d03555baf0d3531dc39f7b4267738c373c15cfafd04db787"
-        }
-      ]
-    },
-    {
-      "bom-ref": "file-293",
-      "type": "file",
-      "name": "vcf_hci/report/fleet/combined_assets.py",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "988da2a9a8ca68a83a04930267b7597925af361a1fd1ffb10b20c09ecfd69c43"
+          "content": "149245a04dc03a86871ea28d5ebf318db1927c61a5ecc911ccf2020924032b88"
         }
       ]
     },
     {
       "bom-ref": "file-294",
       "type": "file",
-      "name": "vcf_hci/report/fleet/combined_data.py",
+      "name": "vcf_hci/report/fleet/combined_assets.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f23383e62c5f6ac233e2afd8aa63126e3cde960c513a2cda0c0a4905696bb9eb"
+          "content": "a3c05f40db9cbbad8d6ccdac543adbfd1815c41e7058c0aa91da3d8c2802fd64"
         }
       ]
     },
     {
       "bom-ref": "file-295",
+      "type": "file",
+      "name": "vcf_hci/report/fleet/combined_data.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "30de73fa86496fc72258bb818e7f9c4115b26e94c97caa851909e1e71fcd70eb"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-296",
       "type": "file",
       "name": "vcf_hci/report/fleet/combined_hosts.py",
       "hashes": [
@@ -3394,7 +3405,7 @@
       ]
     },
     {
-      "bom-ref": "file-296",
+      "bom-ref": "file-297",
       "type": "file",
       "name": "vcf_hci/report/fleet/escape.py",
       "hashes": [
@@ -3405,7 +3416,7 @@
       ]
     },
     {
-      "bom-ref": "file-297",
+      "bom-ref": "file-298",
       "type": "file",
       "name": "vcf_hci/report/fleet/fc_matrix.py",
       "hashes": [
@@ -3416,7 +3427,7 @@
       ]
     },
     {
-      "bom-ref": "file-298",
+      "bom-ref": "file-299",
       "type": "file",
       "name": "vcf_hci/report/fleet/inventory/__init__.py",
       "hashes": [
@@ -3427,18 +3438,18 @@
       ]
     },
     {
-      "bom-ref": "file-299",
+      "bom-ref": "file-300",
       "type": "file",
       "name": "vcf_hci/report/fleet/inventory/builder.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6a0644e879860727cd094b9ffb707376f29ea28a1bb2bf6b95dd911087a1c1f5"
+          "content": "e819cce95f33427ac6527013428445840142452117ba9de7fa6c5fe310121e0d"
         }
       ]
     },
     {
-      "bom-ref": "file-300",
+      "bom-ref": "file-301",
       "type": "file",
       "name": "vcf_hci/report/fleet/inventory/chips.py",
       "hashes": [
@@ -3449,7 +3460,7 @@
       ]
     },
     {
-      "bom-ref": "file-301",
+      "bom-ref": "file-302",
       "type": "file",
       "name": "vcf_hci/report/fleet/inventory/reference_modal.py",
       "hashes": [
@@ -3460,7 +3471,7 @@
       ]
     },
     {
-      "bom-ref": "file-302",
+      "bom-ref": "file-303",
       "type": "file",
       "name": "vcf_hci/report/fleet/inventory/subtables.py",
       "hashes": [
@@ -3471,7 +3482,7 @@
       ]
     },
     {
-      "bom-ref": "file-303",
+      "bom-ref": "file-304",
       "type": "file",
       "name": "vcf_hci/report/fleet/inventory/view.py",
       "hashes": [
@@ -3482,7 +3493,7 @@
       ]
     },
     {
-      "bom-ref": "file-304",
+      "bom-ref": "file-305",
       "type": "file",
       "name": "vcf_hci/report/fleet/inventory_panel.py",
       "hashes": [
@@ -3493,18 +3504,18 @@
       ]
     },
     {
-      "bom-ref": "file-305",
+      "bom-ref": "file-306",
       "type": "file",
       "name": "vcf_hci/report/fleet/summary.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e4bbc8b2e32497c441fda44877debb4ade75f59ca8ec7f962ed8386bf1a0126d"
+          "content": "e9b83e77e14afa8994e1c924438f9ab150f634deffa24c52668a3cbb94d39d58"
         }
       ]
     },
     {
-      "bom-ref": "file-306",
+      "bom-ref": "file-307",
       "type": "file",
       "name": "vcf_hci/report/fleet/switch_matrix.py",
       "hashes": [
@@ -3515,7 +3526,7 @@
       ]
     },
     {
-      "bom-ref": "file-307",
+      "bom-ref": "file-308",
       "type": "file",
       "name": "vcf_hci/report/fleet/tiles.py",
       "hashes": [
@@ -3526,7 +3537,7 @@
       ]
     },
     {
-      "bom-ref": "file-308",
+      "bom-ref": "file-309",
       "type": "file",
       "name": "vcf_hci/report/fleet/vendor.py",
       "hashes": [
@@ -3537,7 +3548,7 @@
       ]
     },
     {
-      "bom-ref": "file-309",
+      "bom-ref": "file-310",
       "type": "file",
       "name": "vcf_hci/report/fleet/vsphere_reconciliation.py",
       "hashes": [
@@ -3548,7 +3559,7 @@
       ]
     },
     {
-      "bom-ref": "file-310",
+      "bom-ref": "file-311",
       "type": "file",
       "name": "vcf_hci/report/fleet_report.py",
       "hashes": [
@@ -3559,7 +3570,7 @@
       ]
     },
     {
-      "bom-ref": "file-311",
+      "bom-ref": "file-312",
       "type": "file",
       "name": "vcf_hci/report/formatting.py",
       "hashes": [
@@ -3570,7 +3581,7 @@
       ]
     },
     {
-      "bom-ref": "file-312",
+      "bom-ref": "file-313",
       "type": "file",
       "name": "vcf_hci/report/helpers.py",
       "hashes": [
@@ -3581,18 +3592,18 @@
       ]
     },
     {
-      "bom-ref": "file-313",
+      "bom-ref": "file-314",
       "type": "file",
       "name": "vcf_hci/report/host_report.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3d6e4dbd31468d9e95137941448d9f414aac37636eb07587d413a43a98b17666"
+          "content": "447b20774bdd304089cf3a0fa3c008538d3d75ddbab5abbb3b6d6d0e80f7bba1"
         }
       ]
     },
     {
-      "bom-ref": "file-314",
+      "bom-ref": "file-315",
       "type": "file",
       "name": "vcf_hci/report/hybrid.py",
       "hashes": [
@@ -3603,7 +3614,7 @@
       ]
     },
     {
-      "bom-ref": "file-315",
+      "bom-ref": "file-316",
       "type": "file",
       "name": "vcf_hci/report/inventory_tables.py",
       "hashes": [
@@ -3614,7 +3625,7 @@
       ]
     },
     {
-      "bom-ref": "file-316",
+      "bom-ref": "file-317",
       "type": "file",
       "name": "vcf_hci/report/layout.py",
       "hashes": [
@@ -3625,7 +3636,7 @@
       ]
     },
     {
-      "bom-ref": "file-317",
+      "bom-ref": "file-318",
       "type": "file",
       "name": "vcf_hci/report/memory_tiering.py",
       "hashes": [
@@ -3636,7 +3647,7 @@
       ]
     },
     {
-      "bom-ref": "file-318",
+      "bom-ref": "file-319",
       "type": "file",
       "name": "vcf_hci/report/mtat_panel.py",
       "hashes": [
@@ -3647,7 +3658,7 @@
       ]
     },
     {
-      "bom-ref": "file-319",
+      "bom-ref": "file-320",
       "type": "file",
       "name": "vcf_hci/report/overview.py",
       "hashes": [
@@ -3658,7 +3669,7 @@
       ]
     },
     {
-      "bom-ref": "file-320",
+      "bom-ref": "file-321",
       "type": "file",
       "name": "vcf_hci/report/pcie_inventory.py",
       "hashes": [
@@ -3669,7 +3680,7 @@
       ]
     },
     {
-      "bom-ref": "file-321",
+      "bom-ref": "file-322",
       "type": "file",
       "name": "vcf_hci/report/power_cap.py",
       "hashes": [
@@ -3680,7 +3691,7 @@
       ]
     },
     {
-      "bom-ref": "file-322",
+      "bom-ref": "file-323",
       "type": "file",
       "name": "vcf_hci/report/presentation.py",
       "hashes": [
@@ -3691,7 +3702,7 @@
       ]
     },
     {
-      "bom-ref": "file-323",
+      "bom-ref": "file-324",
       "type": "file",
       "name": "vcf_hci/report/readiness.py",
       "hashes": [
@@ -3702,18 +3713,18 @@
       ]
     },
     {
-      "bom-ref": "file-324",
+      "bom-ref": "file-325",
       "type": "file",
       "name": "vcf_hci/report/readme.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7c6a7e841ea5a03b8013b6d61146c626138e2b122d70bc974c37abb48a776592"
+          "content": "6214d6b5ba6ea2d1f5733237de29482bdb10be888e404ee6ede2d8aac0395fee"
         }
       ]
     },
     {
-      "bom-ref": "file-325",
+      "bom-ref": "file-326",
       "type": "file",
       "name": "vcf_hci/report/schema_registry.py",
       "hashes": [
@@ -3724,7 +3735,7 @@
       ]
     },
     {
-      "bom-ref": "file-326",
+      "bom-ref": "file-327",
       "type": "file",
       "name": "vcf_hci/report/sections/__init__.py",
       "hashes": [
@@ -3735,18 +3746,18 @@
       ]
     },
     {
-      "bom-ref": "file-327",
+      "bom-ref": "file-328",
       "type": "file",
       "name": "vcf_hci/report/sections/bios_security.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "56d4255f5d7be0ed66cf6653f6a0460e0bed79c36822cb4a2955adeff297b749"
+          "content": "80ecae599091df7d3bdc17dd81135ec218c82df0ba225b6a510a522da91471b4"
         }
       ]
     },
     {
-      "bom-ref": "file-328",
+      "bom-ref": "file-329",
       "type": "file",
       "name": "vcf_hci/report/sections/cpu.py",
       "hashes": [
@@ -3757,7 +3768,7 @@
       ]
     },
     {
-      "bom-ref": "file-329",
+      "bom-ref": "file-330",
       "type": "file",
       "name": "vcf_hci/report/sections/firmware_os.py",
       "hashes": [
@@ -3768,7 +3779,7 @@
       ]
     },
     {
-      "bom-ref": "file-330",
+      "bom-ref": "file-331",
       "type": "file",
       "name": "vcf_hci/report/sections/hba.py",
       "hashes": [
@@ -3779,18 +3790,18 @@
       ]
     },
     {
-      "bom-ref": "file-331",
+      "bom-ref": "file-332",
       "type": "file",
       "name": "vcf_hci/report/sections/health.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e1b899c7e1ba548df6845f343c29f6df53ea3b1394062760c2f7e892ac1df264"
+          "content": "0875017c2ade570b18064c92e4f81ca385619e2161839e4ac50b4057c8ab7de3"
         }
       ]
     },
     {
-      "bom-ref": "file-332",
+      "bom-ref": "file-333",
       "type": "file",
       "name": "vcf_hci/report/sections/memory.py",
       "hashes": [
@@ -3801,7 +3812,7 @@
       ]
     },
     {
-      "bom-ref": "file-333",
+      "bom-ref": "file-334",
       "type": "file",
       "name": "vcf_hci/report/sections/network.py",
       "hashes": [
@@ -3812,18 +3823,18 @@
       ]
     },
     {
-      "bom-ref": "file-334",
+      "bom-ref": "file-335",
       "type": "file",
       "name": "vcf_hci/report/sections/overview.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4c3c17613fbb2a54fa0be49fda385f9daf9c712de66eb8ae901445f2bf1319d9"
+          "content": "6f01453c2705e1640d15fc7bd05ee0db4db8b8d5291b2d704200a3435af1f808"
         }
       ]
     },
     {
-      "bom-ref": "file-335",
+      "bom-ref": "file-336",
       "type": "file",
       "name": "vcf_hci/report/sections/pcie_gpu.py",
       "hashes": [
@@ -3834,7 +3845,7 @@
       ]
     },
     {
-      "bom-ref": "file-336",
+      "bom-ref": "file-337",
       "type": "file",
       "name": "vcf_hci/report/sections/storage.py",
       "hashes": [
@@ -3845,7 +3856,7 @@
       ]
     },
     {
-      "bom-ref": "file-337",
+      "bom-ref": "file-338",
       "type": "file",
       "name": "vcf_hci/report/sections/vsphere_context.py",
       "hashes": [
@@ -3856,7 +3867,7 @@
       ]
     },
     {
-      "bom-ref": "file-338",
+      "bom-ref": "file-339",
       "type": "file",
       "name": "vcf_hci/report/sel_links.py",
       "hashes": [
@@ -3867,7 +3878,7 @@
       ]
     },
     {
-      "bom-ref": "file-339",
+      "bom-ref": "file-340",
       "type": "file",
       "name": "vcf_hci/report/styles.py",
       "hashes": [
@@ -3878,7 +3889,7 @@
       ]
     },
     {
-      "bom-ref": "file-340",
+      "bom-ref": "file-341",
       "type": "file",
       "name": "vcf_hci/report/switch_topology.py",
       "hashes": [
@@ -3889,29 +3900,40 @@
       ]
     },
     {
-      "bom-ref": "file-341",
-      "type": "file",
-      "name": "vcf_hci/scan.py",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "f886542da32edb128eca30ace5635a832706bb3926488c0178da943afe0f11e3"
-        }
-      ]
-    },
-    {
       "bom-ref": "file-342",
       "type": "file",
-      "name": "vcf_hci/scan_complete.py",
+      "name": "vcf_hci/report/tls_inventory.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4a3d0a7900f68a9a3000462fc610f289876ec7a51f3badfe32f93358e1e6d9ae"
+          "content": "f86201bb0107a9eba1f96f25381b8d547460b1848764da5ca315ad36b92e303d"
         }
       ]
     },
     {
       "bom-ref": "file-343",
+      "type": "file",
+      "name": "vcf_hci/scan.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1b8300ee5ed16115b634d46af73e59be1281eba02245cd20f40207d71fe9e33b"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-344",
+      "type": "file",
+      "name": "vcf_hci/scan_complete.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ac8a5892f4c677c67148cd85d120bfea79bd6aa9b5932f4d9d8d8ed17ae05319"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-345",
       "type": "file",
       "name": "vcf_hci/scan_host.py",
       "hashes": [
@@ -3922,7 +3944,18 @@
       ]
     },
     {
-      "bom-ref": "file-344",
+      "bom-ref": "file-346",
+      "type": "file",
+      "name": "vcf_hci/secure_boot.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3cdf251e19f0408de3f64442f800adab9fe409b3023c5a444659201afce6dd55"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-347",
       "type": "file",
       "name": "vcf_hci/security/__init__.py",
       "hashes": [
@@ -3933,18 +3966,29 @@
       ]
     },
     {
-      "bom-ref": "file-345",
+      "bom-ref": "file-348",
+      "type": "file",
+      "name": "vcf_hci/security/artifact_privacy.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3c460fb0c4af2f0426fa07a13c33a1569afe852355524a0a892dce68d0a684c9"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-349",
       "type": "file",
       "name": "vcf_hci/security/audit_api.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "99e61733c22c60b3c495c50e6762efcc0ce21420078704f93a4026cd70e4d751"
+          "content": "03e090c524d73ee1b7bf3a1e0ddca2e617c0ed4b2407fe7bf4908b582e0bd362"
         }
       ]
     },
     {
-      "bom-ref": "file-346",
+      "bom-ref": "file-350",
       "type": "file",
       "name": "vcf_hci/security/cisco.py",
       "hashes": [
@@ -3955,7 +3999,7 @@
       ]
     },
     {
-      "bom-ref": "file-347",
+      "bom-ref": "file-351",
       "type": "file",
       "name": "vcf_hci/security/contract.py",
       "hashes": [
@@ -3966,7 +4010,7 @@
       ]
     },
     {
-      "bom-ref": "file-348",
+      "bom-ref": "file-352",
       "type": "file",
       "name": "vcf_hci/security/dell.py",
       "hashes": [
@@ -3977,18 +4021,18 @@
       ]
     },
     {
-      "bom-ref": "file-349",
+      "bom-ref": "file-353",
       "type": "file",
       "name": "vcf_hci/security/evaluation.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5418dcf300466464e3bcecbb0d72322faacfbcea1ddaf4f9a43557a5609c1220"
+          "content": "8b823ea977f5963a878a0898fad151a476f98dc1be6bfc3459c1c5dfa7c4e315"
         }
       ]
     },
     {
-      "bom-ref": "file-350",
+      "bom-ref": "file-354",
       "type": "file",
       "name": "vcf_hci/security/hpe.py",
       "hashes": [
@@ -3999,18 +4043,18 @@
       ]
     },
     {
-      "bom-ref": "file-351",
+      "bom-ref": "file-355",
       "type": "file",
       "name": "vcf_hci/security/identity_scrub.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "048b06d9d26f35e84d60a2f984506aebf25c514ccd61fa1a7ad46b99462145b1"
+          "content": "2c406547fbe8c71220f9f6e2b85a1efc5c60c74c15f1617c3a5eaa50fca00815"
         }
       ]
     },
     {
-      "bom-ref": "file-352",
+      "bom-ref": "file-356",
       "type": "file",
       "name": "vcf_hci/security/ipmi_probe.py",
       "hashes": [
@@ -4021,7 +4065,7 @@
       ]
     },
     {
-      "bom-ref": "file-353",
+      "bom-ref": "file-357",
       "type": "file",
       "name": "vcf_hci/security/lenovo.py",
       "hashes": [
@@ -4032,7 +4076,7 @@
       ]
     },
     {
-      "bom-ref": "file-354",
+      "bom-ref": "file-358",
       "type": "file",
       "name": "vcf_hci/security/metadata.py",
       "hashes": [
@@ -4043,7 +4087,18 @@
       ]
     },
     {
-      "bom-ref": "file-355",
+      "bom-ref": "file-359",
+      "type": "file",
+      "name": "vcf_hci/security/pqc_observations.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b03310ea746a8fdad66fed5eb641cdfd55fcd5eded53b4e21ed027bc069e7dfe"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-360",
       "type": "file",
       "name": "vcf_hci/security/redaction.py",
       "hashes": [
@@ -4054,18 +4109,18 @@
       ]
     },
     {
-      "bom-ref": "file-356",
+      "bom-ref": "file-361",
       "type": "file",
       "name": "vcf_hci/security/scg_map.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "4a22352e6db6920ee2eee0b6f019a58bf0430cab6702355e970677210e0fdd59"
+          "content": "29e63b06c27d3627e86999a3b1385bb718e2f34e10dd4be08ce07cf27de02bdb"
         }
       ]
     },
     {
-      "bom-ref": "file-357",
+      "bom-ref": "file-362",
       "type": "file",
       "name": "vcf_hci/security/scoring.py",
       "hashes": [
@@ -4076,7 +4131,18 @@
       ]
     },
     {
-      "bom-ref": "file-358",
+      "bom-ref": "file-363",
+      "type": "file",
+      "name": "vcf_hci/security/source_identities.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5e9e6eb27c2180e52dd4c4cb879fa2e77dc5e263dfc7799a374f3d476d0922ab"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-364",
       "type": "file",
       "name": "vcf_hci/server_groups.py",
       "hashes": [
@@ -4087,7 +4153,7 @@
       ]
     },
     {
-      "bom-ref": "file-359",
+      "bom-ref": "file-365",
       "type": "file",
       "name": "vcf_hci/servicetag/__init__.py",
       "hashes": [
@@ -4098,7 +4164,7 @@
       ]
     },
     {
-      "bom-ref": "file-360",
+      "bom-ref": "file-366",
       "type": "file",
       "name": "vcf_hci/servicetag/dell_api.py",
       "hashes": [
@@ -4109,7 +4175,7 @@
       ]
     },
     {
-      "bom-ref": "file-361",
+      "bom-ref": "file-367",
       "type": "file",
       "name": "vcf_hci/servicetag/esa_evaluator.py",
       "hashes": [
@@ -4120,7 +4186,7 @@
       ]
     },
     {
-      "bom-ref": "file-362",
+      "bom-ref": "file-368",
       "type": "file",
       "name": "vcf_hci/storage_capacity.py",
       "hashes": [
@@ -4131,7 +4197,7 @@
       ]
     },
     {
-      "bom-ref": "file-363",
+      "bom-ref": "file-369",
       "type": "file",
       "name": "vcf_hci/storage_media.py",
       "hashes": [
@@ -4142,7 +4208,7 @@
       ]
     },
     {
-      "bom-ref": "file-364",
+      "bom-ref": "file-370",
       "type": "file",
       "name": "vcf_hci/storage_pcie.py",
       "hashes": [
@@ -4153,7 +4219,7 @@
       ]
     },
     {
-      "bom-ref": "file-365",
+      "bom-ref": "file-371",
       "type": "file",
       "name": "vcf_hci/summary_io.py",
       "hashes": [
@@ -4164,7 +4230,7 @@
       ]
     },
     {
-      "bom-ref": "file-366",
+      "bom-ref": "file-372",
       "type": "file",
       "name": "vcf_hci/system_throttle.py",
       "hashes": [
@@ -4175,7 +4241,7 @@
       ]
     },
     {
-      "bom-ref": "file-367",
+      "bom-ref": "file-373",
       "type": "file",
       "name": "vcf_hci/telemetry_exporter.py",
       "hashes": [
@@ -4186,18 +4252,29 @@
       ]
     },
     {
-      "bom-ref": "file-368",
+      "bom-ref": "file-374",
+      "type": "file",
+      "name": "vcf_hci/tls_certificate.py",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "56774d0cf551009762dd4d20627b838e6afb649070f87e38526b06beadab0c04"
+        }
+      ]
+    },
+    {
+      "bom-ref": "file-375",
       "type": "file",
       "name": "vcf_hci/tls_utils.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "1fc2cf0742989041d0970ecc47789ce8802952acd5527531702c69efa816f9f0"
+          "content": "9184b9e2982da17c760c99bd36a47700ab3fcf81fed2baffe2b5ab3e7b4d1310"
         }
       ]
     },
     {
-      "bom-ref": "file-369",
+      "bom-ref": "file-376",
       "type": "file",
       "name": "vcf_hci/ui_clarity.py",
       "hashes": [
@@ -4208,7 +4285,7 @@
       ]
     },
     {
-      "bom-ref": "file-370",
+      "bom-ref": "file-377",
       "type": "file",
       "name": "vcf_hci/vault/__init__.py",
       "hashes": [
@@ -4219,7 +4296,7 @@
       ]
     },
     {
-      "bom-ref": "file-371",
+      "bom-ref": "file-378",
       "type": "file",
       "name": "vcf_hci/vault/__main__.py",
       "hashes": [
@@ -4230,7 +4307,7 @@
       ]
     },
     {
-      "bom-ref": "file-372",
+      "bom-ref": "file-379",
       "type": "file",
       "name": "vcf_hci/vault/crypto.py",
       "hashes": [
@@ -4241,7 +4318,7 @@
       ]
     },
     {
-      "bom-ref": "file-373",
+      "bom-ref": "file-380",
       "type": "file",
       "name": "vcf_hci/vault/csv_import.py",
       "hashes": [
@@ -4252,7 +4329,7 @@
       ]
     },
     {
-      "bom-ref": "file-374",
+      "bom-ref": "file-381",
       "type": "file",
       "name": "vcf_hci/vault/jump_cli.py",
       "hashes": [
@@ -4263,7 +4340,7 @@
       ]
     },
     {
-      "bom-ref": "file-375",
+      "bom-ref": "file-382",
       "type": "file",
       "name": "vcf_hci/vault/jump_hosts.py",
       "hashes": [
@@ -4274,7 +4351,7 @@
       ]
     },
     {
-      "bom-ref": "file-376",
+      "bom-ref": "file-383",
       "type": "file",
       "name": "vcf_hci/vault/providers.py",
       "hashes": [
@@ -4285,7 +4362,7 @@
       ]
     },
     {
-      "bom-ref": "file-377",
+      "bom-ref": "file-384",
       "type": "file",
       "name": "vcf_hci/vault/services.py",
       "hashes": [
@@ -4296,7 +4373,7 @@
       ]
     },
     {
-      "bom-ref": "file-378",
+      "bom-ref": "file-385",
       "type": "file",
       "name": "vcf_hci/vault/store.py",
       "hashes": [
@@ -4307,7 +4384,7 @@
       ]
     },
     {
-      "bom-ref": "file-379",
+      "bom-ref": "file-386",
       "type": "file",
       "name": "vcf_hci/web/__init__.py",
       "hashes": [
@@ -4318,7 +4395,7 @@
       ]
     },
     {
-      "bom-ref": "file-380",
+      "bom-ref": "file-387",
       "type": "file",
       "name": "vcf_hci/web/__main__.py",
       "hashes": [
@@ -4329,7 +4406,7 @@
       ]
     },
     {
-      "bom-ref": "file-381",
+      "bom-ref": "file-388",
       "type": "file",
       "name": "vcf_hci/web/api_mixin.py",
       "hashes": [
@@ -4340,7 +4417,7 @@
       ]
     },
     {
-      "bom-ref": "file-382",
+      "bom-ref": "file-389",
       "type": "file",
       "name": "vcf_hci/web/app_css.py",
       "hashes": [
@@ -4351,7 +4428,7 @@
       ]
     },
     {
-      "bom-ref": "file-383",
+      "bom-ref": "file-390",
       "type": "file",
       "name": "vcf_hci/web/app_html.py",
       "hashes": [
@@ -4362,7 +4439,7 @@
       ]
     },
     {
-      "bom-ref": "file-384",
+      "bom-ref": "file-391",
       "type": "file",
       "name": "vcf_hci/web/app_js.py",
       "hashes": [
@@ -4373,7 +4450,7 @@
       ]
     },
     {
-      "bom-ref": "file-385",
+      "bom-ref": "file-392",
       "type": "file",
       "name": "vcf_hci/web/assets.py",
       "hashes": [
@@ -4384,7 +4461,7 @@
       ]
     },
     {
-      "bom-ref": "file-386",
+      "bom-ref": "file-393",
       "type": "file",
       "name": "vcf_hci/web/desktop.py",
       "hashes": [
@@ -4395,7 +4472,7 @@
       ]
     },
     {
-      "bom-ref": "file-387",
+      "bom-ref": "file-394",
       "type": "file",
       "name": "vcf_hci/web/docs_css.py",
       "hashes": [
@@ -4406,18 +4483,18 @@
       ]
     },
     {
-      "bom-ref": "file-388",
+      "bom-ref": "file-395",
       "type": "file",
       "name": "vcf_hci/web/docs_data.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "b82acdb881024be0daddf92500d158383745e3f6883e41291b2aad4bac646b55"
+          "content": "049def84ad8ebda85bebd07e6281ae054d122284860aa6e54d204723cb56fdcf"
         }
       ]
     },
     {
-      "bom-ref": "file-389",
+      "bom-ref": "file-396",
       "type": "file",
       "name": "vcf_hci/web/docs_html.py",
       "hashes": [
@@ -4428,7 +4505,7 @@
       ]
     },
     {
-      "bom-ref": "file-390",
+      "bom-ref": "file-397",
       "type": "file",
       "name": "vcf_hci/web/docs_js.py",
       "hashes": [
@@ -4439,7 +4516,7 @@
       ]
     },
     {
-      "bom-ref": "file-391",
+      "bom-ref": "file-398",
       "type": "file",
       "name": "vcf_hci/web/esxi_usb_api.py",
       "hashes": [
@@ -4450,18 +4527,18 @@
       ]
     },
     {
-      "bom-ref": "file-392",
+      "bom-ref": "file-399",
       "type": "file",
       "name": "vcf_hci/web/export_api.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d722ae5158bf94ff1b46885b52eaf6d54255f28562273a43d08d6713d1354e5f"
+          "content": "59a97fdfe15c21b19ce88762883755d61f8fbedad2f2c1aa74dfd6ef88623604"
         }
       ]
     },
     {
-      "bom-ref": "file-393",
+      "bom-ref": "file-400",
       "type": "file",
       "name": "vcf_hci/web/fleet_api.py",
       "hashes": [
@@ -4472,7 +4549,7 @@
       ]
     },
     {
-      "bom-ref": "file-394",
+      "bom-ref": "file-401",
       "type": "file",
       "name": "vcf_hci/web/group_api.py",
       "hashes": [
@@ -4483,7 +4560,7 @@
       ]
     },
     {
-      "bom-ref": "file-395",
+      "bom-ref": "file-402",
       "type": "file",
       "name": "vcf_hci/web/group_html.py",
       "hashes": [
@@ -4494,7 +4571,7 @@
       ]
     },
     {
-      "bom-ref": "file-396",
+      "bom-ref": "file-403",
       "type": "file",
       "name": "vcf_hci/web/hcl_export_api.py",
       "hashes": [
@@ -4505,7 +4582,7 @@
       ]
     },
     {
-      "bom-ref": "file-397",
+      "bom-ref": "file-404",
       "type": "file",
       "name": "vcf_hci/web/hcl_startup.py",
       "hashes": [
@@ -4516,7 +4593,7 @@
       ]
     },
     {
-      "bom-ref": "file-398",
+      "bom-ref": "file-405",
       "type": "file",
       "name": "vcf_hci/web/import_api.py",
       "hashes": [
@@ -4527,7 +4604,7 @@
       ]
     },
     {
-      "bom-ref": "file-399",
+      "bom-ref": "file-406",
       "type": "file",
       "name": "vcf_hci/web/job_guard.py",
       "hashes": [
@@ -4538,7 +4615,7 @@
       ]
     },
     {
-      "bom-ref": "file-400",
+      "bom-ref": "file-407",
       "type": "file",
       "name": "vcf_hci/web/js/__init__.py",
       "hashes": [
@@ -4549,7 +4626,7 @@
       ]
     },
     {
-      "bom-ref": "file-401",
+      "bom-ref": "file-408",
       "type": "file",
       "name": "vcf_hci/web/js/_loader.py",
       "hashes": [
@@ -4560,7 +4637,7 @@
       ]
     },
     {
-      "bom-ref": "file-402",
+      "bom-ref": "file-409",
       "type": "file",
       "name": "vcf_hci/web/js/actions.py",
       "hashes": [
@@ -4571,7 +4648,7 @@
       ]
     },
     {
-      "bom-ref": "file-403",
+      "bom-ref": "file-410",
       "type": "file",
       "name": "vcf_hci/web/js/clarity.py",
       "hashes": [
@@ -4582,7 +4659,7 @@
       ]
     },
     {
-      "bom-ref": "file-404",
+      "bom-ref": "file-411",
       "type": "file",
       "name": "vcf_hci/web/js/core.py",
       "hashes": [
@@ -4593,7 +4670,7 @@
       ]
     },
     {
-      "bom-ref": "file-405",
+      "bom-ref": "file-412",
       "type": "file",
       "name": "vcf_hci/web/js/groups.py",
       "hashes": [
@@ -4604,7 +4681,7 @@
       ]
     },
     {
-      "bom-ref": "file-406",
+      "bom-ref": "file-413",
       "type": "file",
       "name": "vcf_hci/web/js/hcl.py",
       "hashes": [
@@ -4615,7 +4692,7 @@
       ]
     },
     {
-      "bom-ref": "file-407",
+      "bom-ref": "file-414",
       "type": "file",
       "name": "vcf_hci/web/js/jump_ui.py",
       "hashes": [
@@ -4626,7 +4703,7 @@
       ]
     },
     {
-      "bom-ref": "file-408",
+      "bom-ref": "file-415",
       "type": "file",
       "name": "vcf_hci/web/js/mtat.py",
       "hashes": [
@@ -4637,7 +4714,7 @@
       ]
     },
     {
-      "bom-ref": "file-409",
+      "bom-ref": "file-416",
       "type": "file",
       "name": "vcf_hci/web/js/mtat_tco.py",
       "hashes": [
@@ -4648,7 +4725,7 @@
       ]
     },
     {
-      "bom-ref": "file-410",
+      "bom-ref": "file-417",
       "type": "file",
       "name": "vcf_hci/web/js/mtat_upstream.py",
       "hashes": [
@@ -4659,7 +4736,7 @@
       ]
     },
     {
-      "bom-ref": "file-411",
+      "bom-ref": "file-418",
       "type": "file",
       "name": "vcf_hci/web/js/plugin_credentials.py",
       "hashes": [
@@ -4670,7 +4747,7 @@
       ]
     },
     {
-      "bom-ref": "file-412",
+      "bom-ref": "file-419",
       "type": "file",
       "name": "vcf_hci/web/js/plugins.py",
       "hashes": [
@@ -4681,7 +4758,7 @@
       ]
     },
     {
-      "bom-ref": "file-413",
+      "bom-ref": "file-420",
       "type": "file",
       "name": "vcf_hci/web/js/scan.py",
       "hashes": [
@@ -4692,7 +4769,7 @@
       ]
     },
     {
-      "bom-ref": "file-414",
+      "bom-ref": "file-421",
       "type": "file",
       "name": "vcf_hci/web/js/vault.py",
       "hashes": [
@@ -4703,7 +4780,7 @@
       ]
     },
     {
-      "bom-ref": "file-415",
+      "bom-ref": "file-422",
       "type": "file",
       "name": "vcf_hci/web/js/vdt_remote.py",
       "hashes": [
@@ -4714,7 +4791,7 @@
       ]
     },
     {
-      "bom-ref": "file-416",
+      "bom-ref": "file-423",
       "type": "file",
       "name": "vcf_hci/web/js/vinv.py",
       "hashes": [
@@ -4725,7 +4802,7 @@
       ]
     },
     {
-      "bom-ref": "file-417",
+      "bom-ref": "file-424",
       "type": "file",
       "name": "vcf_hci/web/js/wizard.py",
       "hashes": [
@@ -4736,7 +4813,7 @@
       ]
     },
     {
-      "bom-ref": "file-418",
+      "bom-ref": "file-425",
       "type": "file",
       "name": "vcf_hci/web/jump_api.py",
       "hashes": [
@@ -4747,7 +4824,7 @@
       ]
     },
     {
-      "bom-ref": "file-419",
+      "bom-ref": "file-426",
       "type": "file",
       "name": "vcf_hci/web/mtat_api.py",
       "hashes": [
@@ -4758,7 +4835,7 @@
       ]
     },
     {
-      "bom-ref": "file-420",
+      "bom-ref": "file-427",
       "type": "file",
       "name": "vcf_hci/web/mtat_html.py",
       "hashes": [
@@ -4769,7 +4846,7 @@
       ]
     },
     {
-      "bom-ref": "file-421",
+      "bom-ref": "file-428",
       "type": "file",
       "name": "vcf_hci/web/plugin_api.py",
       "hashes": [
@@ -4780,7 +4857,7 @@
       ]
     },
     {
-      "bom-ref": "file-422",
+      "bom-ref": "file-429",
       "type": "file",
       "name": "vcf_hci/web/plugin_credential_html.py",
       "hashes": [
@@ -4791,7 +4868,7 @@
       ]
     },
     {
-      "bom-ref": "file-423",
+      "bom-ref": "file-430",
       "type": "file",
       "name": "vcf_hci/web/plugin_credentials.py",
       "hashes": [
@@ -4802,7 +4879,7 @@
       ]
     },
     {
-      "bom-ref": "file-424",
+      "bom-ref": "file-431",
       "type": "file",
       "name": "vcf_hci/web/plugin_html.py",
       "hashes": [
@@ -4813,7 +4890,7 @@
       ]
     },
     {
-      "bom-ref": "file-425",
+      "bom-ref": "file-432",
       "type": "file",
       "name": "vcf_hci/web/remote_scan.py",
       "hashes": [
@@ -4824,7 +4901,7 @@
       ]
     },
     {
-      "bom-ref": "file-426",
+      "bom-ref": "file-433",
       "type": "file",
       "name": "vcf_hci/web/remote_vdt_api.py",
       "hashes": [
@@ -4835,7 +4912,7 @@
       ]
     },
     {
-      "bom-ref": "file-427",
+      "bom-ref": "file-434",
       "type": "file",
       "name": "vcf_hci/web/scan_api.py",
       "hashes": [
@@ -4846,18 +4923,18 @@
       ]
     },
     {
-      "bom-ref": "file-428",
+      "bom-ref": "file-435",
       "type": "file",
       "name": "vcf_hci/web/scan_worker.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "69437dd2710159f8378b9140aded4bc2ff62134568c239bcdb53a96876f2b3a0"
+          "content": "acefde3e450b3395ed34eee2e2e8968679412d91c8c799a1135b5ce3b46512d7"
         }
       ]
     },
     {
-      "bom-ref": "file-429",
+      "bom-ref": "file-436",
       "type": "file",
       "name": "vcf_hci/web/security_api.py",
       "hashes": [
@@ -4868,29 +4945,29 @@
       ]
     },
     {
-      "bom-ref": "file-430",
+      "bom-ref": "file-437",
       "type": "file",
       "name": "vcf_hci/web/server.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d2e3fa641548e505c0a01609ead39cd8357b1760de8f02da7f9d3da422e50644"
+          "content": "42e42cb0bc305a9ae92a0aad5fd63b2b07caa466275bd3ec61031110c005cebf"
         }
       ]
     },
     {
-      "bom-ref": "file-431",
+      "bom-ref": "file-438",
       "type": "file",
       "name": "vcf_hci/web/session_api.py",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "091403e09ba3a3539a0c48331bf9ca31a40a83b5aac2c473054fd82917624966"
+          "content": "0bac976791eb374ce85076b760980700702ba114f071025414a92fc65d21348a"
         }
       ]
     },
     {
-      "bom-ref": "file-432",
+      "bom-ref": "file-439",
       "type": "file",
       "name": "vcf_hci/web/session_store.py",
       "hashes": [
@@ -4901,7 +4978,7 @@
       ]
     },
     {
-      "bom-ref": "file-433",
+      "bom-ref": "file-440",
       "type": "file",
       "name": "vcf_hci/web/static/actions.js",
       "hashes": [
@@ -4912,7 +4989,7 @@
       ]
     },
     {
-      "bom-ref": "file-434",
+      "bom-ref": "file-441",
       "type": "file",
       "name": "vcf_hci/web/static/clarity.js",
       "hashes": [
@@ -4923,7 +5000,7 @@
       ]
     },
     {
-      "bom-ref": "file-435",
+      "bom-ref": "file-442",
       "type": "file",
       "name": "vcf_hci/web/static/core.js",
       "hashes": [
@@ -4934,7 +5011,7 @@
       ]
     },
     {
-      "bom-ref": "file-436",
+      "bom-ref": "file-443",
       "type": "file",
       "name": "vcf_hci/web/static/groups.js",
       "hashes": [
@@ -4945,7 +5022,7 @@
       ]
     },
     {
-      "bom-ref": "file-437",
+      "bom-ref": "file-444",
       "type": "file",
       "name": "vcf_hci/web/static/hcl.js",
       "hashes": [
@@ -4956,7 +5033,7 @@
       ]
     },
     {
-      "bom-ref": "file-438",
+      "bom-ref": "file-445",
       "type": "file",
       "name": "vcf_hci/web/static/jump_ui.js",
       "hashes": [
@@ -4967,7 +5044,7 @@
       ]
     },
     {
-      "bom-ref": "file-439",
+      "bom-ref": "file-446",
       "type": "file",
       "name": "vcf_hci/web/static/mtat.js",
       "hashes": [
@@ -4978,7 +5055,7 @@
       ]
     },
     {
-      "bom-ref": "file-440",
+      "bom-ref": "file-447",
       "type": "file",
       "name": "vcf_hci/web/static/mtat_tco.js",
       "hashes": [
@@ -4989,7 +5066,7 @@
       ]
     },
     {
-      "bom-ref": "file-441",
+      "bom-ref": "file-448",
       "type": "file",
       "name": "vcf_hci/web/static/mtat_upstream.js",
       "hashes": [
@@ -5000,7 +5077,7 @@
       ]
     },
     {
-      "bom-ref": "file-442",
+      "bom-ref": "file-449",
       "type": "file",
       "name": "vcf_hci/web/static/plugin_credentials.js",
       "hashes": [
@@ -5011,7 +5088,7 @@
       ]
     },
     {
-      "bom-ref": "file-443",
+      "bom-ref": "file-450",
       "type": "file",
       "name": "vcf_hci/web/static/plugins.js",
       "hashes": [
@@ -5022,7 +5099,7 @@
       ]
     },
     {
-      "bom-ref": "file-444",
+      "bom-ref": "file-451",
       "type": "file",
       "name": "vcf_hci/web/static/scan.js",
       "hashes": [
@@ -5033,7 +5110,7 @@
       ]
     },
     {
-      "bom-ref": "file-445",
+      "bom-ref": "file-452",
       "type": "file",
       "name": "vcf_hci/web/static/vault.js",
       "hashes": [
@@ -5044,7 +5121,7 @@
       ]
     },
     {
-      "bom-ref": "file-446",
+      "bom-ref": "file-453",
       "type": "file",
       "name": "vcf_hci/web/static/vdt_remote.js",
       "hashes": [
@@ -5055,7 +5132,7 @@
       ]
     },
     {
-      "bom-ref": "file-447",
+      "bom-ref": "file-454",
       "type": "file",
       "name": "vcf_hci/web/static/vinv.js",
       "hashes": [
@@ -5066,7 +5143,7 @@
       ]
     },
     {
-      "bom-ref": "file-448",
+      "bom-ref": "file-455",
       "type": "file",
       "name": "vcf_hci/web/static/wizard.js",
       "hashes": [
@@ -5077,7 +5154,7 @@
       ]
     },
     {
-      "bom-ref": "file-449",
+      "bom-ref": "file-456",
       "type": "file",
       "name": "vcf_hci/web/summary_css.py",
       "hashes": [
@@ -5088,7 +5165,7 @@
       ]
     },
     {
-      "bom-ref": "file-450",
+      "bom-ref": "file-457",
       "type": "file",
       "name": "vcf_hci/web/summary_html.py",
       "hashes": [
@@ -5099,7 +5176,7 @@
       ]
     },
     {
-      "bom-ref": "file-451",
+      "bom-ref": "file-458",
       "type": "file",
       "name": "vcf_hci/web/update_check.py",
       "hashes": [
@@ -5110,7 +5187,7 @@
       ]
     },
     {
-      "bom-ref": "file-452",
+      "bom-ref": "file-459",
       "type": "file",
       "name": "vcf_hci/web/vault_session.py",
       "hashes": [
@@ -5121,7 +5198,7 @@
       ]
     },
     {
-      "bom-ref": "file-453",
+      "bom-ref": "file-460",
       "type": "file",
       "name": "vcf_hci/web/vcenter_check_api.py",
       "hashes": [
@@ -5132,7 +5209,7 @@
       ]
     },
     {
-      "bom-ref": "file-454",
+      "bom-ref": "file-461",
       "type": "file",
       "name": "vcf_hci/web/vdt_setup_api.py",
       "hashes": [
@@ -5143,7 +5220,7 @@
       ]
     },
     {
-      "bom-ref": "file-455",
+      "bom-ref": "file-462",
       "type": "file",
       "name": "vcf_hci/web/vinv_api.py",
       "hashes": [
@@ -5154,7 +5231,7 @@
       ]
     },
     {
-      "bom-ref": "file-456",
+      "bom-ref": "file-463",
       "type": "file",
       "name": "vcf_hci/web/vinv_html.py",
       "hashes": [
@@ -5165,7 +5242,7 @@
       ]
     },
     {
-      "bom-ref": "file-457",
+      "bom-ref": "file-464",
       "type": "file",
       "name": "vcf_hci/web/wizard_artifacts.py",
       "hashes": [
@@ -5176,7 +5253,7 @@
       ]
     },
     {
-      "bom-ref": "file-458",
+      "bom-ref": "file-465",
       "type": "file",
       "name": "vcf_hci/web/wizard_html.py",
       "hashes": [
@@ -5187,7 +5264,7 @@
       ]
     },
     {
-      "bom-ref": "file-459",
+      "bom-ref": "file-466",
       "type": "file",
       "name": "vcf_hci/web/workflow_ui.py",
       "hashes": [
@@ -5198,7 +5275,7 @@
       ]
     },
     {
-      "bom-ref": "file-460",
+      "bom-ref": "file-467",
       "type": "file",
       "name": "vcf_hci/wizard/__init__.py",
       "hashes": [
@@ -5209,7 +5286,7 @@
       ]
     },
     {
-      "bom-ref": "file-461",
+      "bom-ref": "file-468",
       "type": "file",
       "name": "vcf_hci/wizard/dedupe.py",
       "hashes": [
@@ -5220,7 +5297,7 @@
       ]
     },
     {
-      "bom-ref": "file-462",
+      "bom-ref": "file-469",
       "type": "file",
       "name": "vcf_hci/wizard/scope.py",
       "hashes": [
@@ -5231,7 +5308,7 @@
       ]
     },
     {
-      "bom-ref": "file-463",
+      "bom-ref": "file-470",
       "type": "file",
       "name": "vcf_hci/wsman.py",
       "hashes": [
@@ -5242,7 +5319,7 @@
       ]
     },
     {
-      "bom-ref": "file-464",
+      "bom-ref": "file-471",
       "type": "file",
       "name": "vcf_hci/zipapp_builder.py",
       "hashes": [
@@ -5253,7 +5330,7 @@
       ]
     },
     {
-      "bom-ref": "file-465",
+      "bom-ref": "file-472",
       "type": "file",
       "name": "vcfr_collector.py",
       "hashes": [
@@ -5264,7 +5341,7 @@
       ]
     },
     {
-      "bom-ref": "file-466",
+      "bom-ref": "file-473",
       "type": "file",
       "name": "vcfr_web.py",
       "hashes": [
@@ -5277,7 +5354,7 @@
   ],
   "dependencies": [
     {
-      "ref": "vcf_hci@9.15.1",
+      "ref": "vcf_hci@9.16.0",
       "dependsOn": []
     },
     {
@@ -5293,9 +5370,9 @@
       "dependsOn": []
     },
     {
-      "ref": "vcf-readiness@9.15.1",
+      "ref": "vcf-readiness@9.16.0",
       "dependsOn": [
-        "vcf_hci@9.15.1",
+        "vcf_hci@9.16.0",
         "pyvmomi@9.0.0.0",
         "@cds/core@5.7.0",
         "network-io-catalog@sha256-b9e0f528258835c4",
@@ -5765,7 +5842,14 @@
         "file-463",
         "file-464",
         "file-465",
-        "file-466"
+        "file-466",
+        "file-467",
+        "file-468",
+        "file-469",
+        "file-470",
+        "file-471",
+        "file-472",
+        "file-473"
       ]
     }
   ]

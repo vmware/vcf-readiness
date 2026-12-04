@@ -1407,8 +1407,8 @@ class SessionApiMixin(_ApiMixinBase):
             if is_obf:
                 obf_salt = _state.get("obf_salt") or os.urandom(16).hex()
                 alias = f"Host-{target_host_idx + 1}"
-                obf_data = obfuscate_host_data(target_host, alias, obf_salt)
-                generate_host_html_report(obf_data, dest_path, obfuscated=True)
+                obf_data = obfuscate_host_data(target_host, alias, obf_salt, strip_raw=True)
+                generate_host_html_report(obf_data, dest_path, obfuscated=True, source_data=target_host)
             else:
                 generate_host_html_report(target_host, dest_path, obfuscated=False)
 

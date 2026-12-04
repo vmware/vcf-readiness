@@ -91,7 +91,7 @@ The tool supports flexible IP and hostname inputs:
 - **Offline Summary Rendering & Multi-Scan Fleet Assemble (`--from-summary <path>`)**: Re-renders HTML reports instantly from saved JSON summaries or assembles entire library directories containing multiple dropped scan folders/zips without live BMC connectivity. Supports `--site <name>` tagging and `--assemble-only` execution.
 
 #### 5. Data Obfuscation & PII Anonymization (`--obfuscate`)
-When sharing reports with external hardware vendors or Broadcom support, passing `--obfuscate` activates irreversible cryptographic sanitization:
+Pass `--obfuscate` to prepare separate artifacts for transfer review. The scanner replaces selected source identities with aliases or tokens:
 - **Salted SHA-256 Hashing:** All hostnames, serial numbers, service tags, asset tags, MAC addresses, and WWPNs are replaced with deterministic hash tokens (e.g. `SN-A9030E`, `Host-12`).
 - **RFC 5737 TEST-NET Mapping:** Real IP addresses are remapped to non-routable documentation subnets (`192.0.2.x`).
 - **Log Scrubbing:** Raw Redfish JSON responses and System Event Log entries are sanitized to scrub private domain names and internal host references.
