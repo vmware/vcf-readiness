@@ -188,6 +188,10 @@ def _scan_one_host(
         if proto == "redfish":
             scheme = "http" if port == 80 else "https"
             if scheme == "http":
+                if verify_ssl or getattr(ctx, "ca_bundle", None) or getattr(ctx, "pinned_thumbprints", None):
+                    raise ValueError(
+                        f"{ip}: Refusing plaintext HTTP on port {port} while TLS verification or certificate pinning is enabled."
+                    )
                 logger.warning(
                     f"{ip}: Redfish endpoint on port {port} uses plain HTTP — "
                     "credentials and inventory will be transmitted UNENCRYPTED."

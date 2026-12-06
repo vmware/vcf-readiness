@@ -2,6 +2,7 @@
 BIOS and Boot mode compatibility evaluation for VCF 9.1.
 """
 import datetime
+import html
 import re
 from typing import Optional
 
@@ -35,7 +36,7 @@ def evaluate_boot_mode(boot_mode: str) -> dict:
     else:
         return {
             "verdict": bm_raw,
-            "badge": f"<span class='badge info'>ℹ️ {bm_raw}</span>",
+            "badge": f"<span class='badge info'>ℹ️ {html.escape(bm_raw)}</span>",
             "is_compatible": True,
         }
 
@@ -91,7 +92,7 @@ def evaluate_bios_version(model_name: str, installed_version: str, release_date:
                   "security_floor_version": baseline.get("min_spectre") if baseline else None}
     if not baseline:
         return {
-            "badge": f"<span class='badge info'>ℹ️ v{installed_str} ({release_date})</span>",
+            "badge": f"<span class='badge info'>ℹ️ v{html.escape(installed_str)} ({html.escape(str(release_date))})</span>",
             "spectre_status": "unverified",
             "spectre_badge": "<span class='badge info'>ℹ️ No Baseline</span>",
             "currency": "unverified",
@@ -126,7 +127,7 @@ def _spectre_badge(installed_str: str, baseline: dict) -> tuple:
             "ok",
             (
                 f"<span class='badge success'>\U0001f6e1️ Recorded BIOS Security Floor Met "
-                f"(≥ v{floor})</span>"
+                f"(≥ v{html.escape(floor)})</span>"
             ),
         )
 
@@ -145,13 +146,13 @@ def _spectre_badge(installed_str: str, baseline: dict) -> tuple:
             "ok",
             (
                 f"<span class='badge success'>\U0001f6e1️ Recorded BIOS Security Floor Met "
-                f"(≥ v{floor})</span>"
+                f"(≥ v{html.escape(floor)})</span>"
             ),
         )
     return (
         "exposed",
         (
-            f"<span class='badge danger'>⚠️ Below Recorded BIOS Security Floor: v{installed_str} "
-            f"— min required v{floor}</span>"
+            f"<span class='badge danger'>⚠️ Below Recorded BIOS Security Floor: v{html.escape(str(installed_str))} "
+            f"— min required v{html.escape(floor)}</span>"
         ),
     )

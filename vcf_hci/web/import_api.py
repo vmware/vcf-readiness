@@ -42,14 +42,13 @@ from vcf_hci import (
     import_hcl_bundle,
     load_optional_vsan_csv,
     load_vsan_hcl_json,
-    normalize_output_dir,
     obfuscate_host_data,
     sanitize_filename,
     update_latest_scan_aliases,
 )
 from vcf_hci.compat_engine import VCF9CompatibilityEngine
 from vcf_hci.summary_io import load_summary, write_fleet_summary
-from vcf_hci.web.desktop import _is_safe_desktop_folder
+from vcf_hci.web.desktop import _is_safe_desktop_folder, _resolve_safe_output_dir
 from vcf_hci.web.job_guard import exclusive_fleet_change
 from vcf_hci.web.scan_worker import (
     _broadcast,
@@ -575,7 +574,10 @@ class ImportApiMixin(_ApiMixinBase):
             return
 
         raw_outdir = body.get("output_dir", "").strip()
-        base_outdir = normalize_output_dir(raw_outdir)
+        base_outdir = _resolve_safe_output_dir(raw_outdir, bool(self._is_remote_server()))
+        if not base_outdir:
+            self._send_json({"error": "output_dir is outside allowed directories"}, 400)
+            return
         ImportApiMixin._process_imported_results(self, results, base_outdir, source_label="summary")
 
     def _api_import_summary_file(self) -> None:
@@ -594,7 +596,10 @@ class ImportApiMixin(_ApiMixinBase):
             return
 
         raw_outdir = self.headers.get("X-Output-Dir", "").strip()
-        base_outdir = normalize_output_dir(raw_outdir)
+        base_outdir = _resolve_safe_output_dir(raw_outdir, bool(self._is_remote_server()))
+        if not base_outdir:
+            self._send_json({"error": "output_dir is outside allowed directories"}, 400)
+            return
 
         cd_header = self.headers.get("Content-Disposition", "")
         m = re.search(r'filename=["\']?([^"\'\s;]+)', cd_header)

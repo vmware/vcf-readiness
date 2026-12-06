@@ -11,11 +11,14 @@ from functools import partial
 from typing import Any, Callable, Mapping, Optional
 from urllib.parse import quote, urlencode, urlsplit
 
+from vcf_hci.logging_utils import CloudMetadataBlocked, is_cloud_metadata_target
 from vcf_hci.plugins.mtat import limits
 from vcf_hci.plugins.mtat.assess import assess
 from vcf_hci.plugins.mtat.models import Assessment, HostEvidence, Provenance, SampleSeries
 from vcf_hci.plugins.mtat.operations_columns import map_headers
 from vcf_hci.plugins.mtat.sources.base import CollectionRequest, PreflightReport, ProgressSink
+from vcf_hci.plugins.mtat.tls import PinnedContext
+from vcf_hci.tls_utils import MetadataPinnedHTTPSConnection
 
 _PREFIX = "/suite-api/api"
 _ALLOWED_PATHS = {"", "/ui", "/suite-api", "/suite-api/api"}
@@ -28,13 +31,18 @@ class OperationsHttpError(RuntimeError):
 
 
 class _Transport:
-    """No redirects/cookies, and a separately bounded connect/read lifecycle."""
+    """No redirects/cookies, metadata-pinned dial, and a separately bounded connect/read lifecycle."""
     def __init__(self, host: str, port: int) -> None:
         self.host, self.port = host, port
 
     def request(self, method: str, path: str, body: Optional[bytes], headers: dict,
                 context: ssl.SSLContext, max_bytes: int) -> bytes:
-        connection = http.client.HTTPSConnection(self.host, self.port, timeout=limits.CONNECT_TIMEOUT_SECONDS, context=context)
+        connection = MetadataPinnedHTTPSConnection(
+            self.host,
+            self.port,
+            timeout=limits.CONNECT_TIMEOUT_SECONDS,
+            context=context,
+        )
         try:
             connection.connect()
             if connection.sock is not None:
@@ -47,6 +55,8 @@ class _Transport:
             if len(data) > max_bytes:
                 raise ValueError("Operations response byte limit exceeded")
             return data
+        except CloudMetadataBlocked:
+            raise ValueError("Operations endpoint is a prohibited cloud metadata address") from None
         finally:
             connection.close()
 
@@ -147,9 +157,13 @@ class OperationsRestAdapter:
         norm_path = endpoint.path.rstrip("/")
         if endpoint.scheme != "https" or not endpoint.hostname or endpoint.username or endpoint.password or norm_path not in _ALLOWED_PATHS or endpoint.query or endpoint.fragment:
             raise ValueError("Operations endpoint must be an HTTPS host without credentials")
+        if is_cloud_metadata_target(endpoint.hostname):
+            raise ValueError("Operations endpoint is a prohibited cloud metadata address")
         self._deadline = time.monotonic() + limits.JOB_TIMEOUT_SECONDS
         self._response_bytes = self._samples = 0
-        if not request.verify_tls:
+        if request.certificate_pin:
+            self._context = PinnedContext(request.certificate_pin)
+        elif not request.verify_tls:
             self._context = ssl._create_unverified_context()
         elif request.ca_file and request.ca_file.lstrip().startswith("-----BEGIN CERTIFICATE-----"):
             self._context = ssl.create_default_context(cadata=request.ca_file)

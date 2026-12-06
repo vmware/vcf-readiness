@@ -1,6 +1,7 @@
 """
 PCI device compatibility, driver/firmware correlation, and PCIe lane budget evaluation for VCF 9.1.
 """
+import html
 from typing import Optional
 
 from ..collector.pci_utils import (
@@ -421,7 +422,7 @@ def evaluate_pcie_link_health(adapter_info: dict) -> dict:
         remediation = (
             "Inspect riser card seating, clean slot contacts, or check BIOS slot bifurcation settings."
         )
-        badge = f"<span class='badge warning'>⚠️ PCIe Link Degraded ({curr_desc})</span>"
+        badge = f"<span class='badge warning'>⚠️ PCIe Link Degraded ({html.escape(str(curr_desc))})</span>"
 
     if signal_degraded:
         sig_desc = ", ".join(signal_findings)
@@ -437,7 +438,7 @@ def evaluate_pcie_link_health(adapter_info: dict) -> dict:
             else:
                 finding = f"Degraded PCIe Signal Integrity on {card_name}: {sig_desc}"
                 remediation = "Inspect physical riser seating, clean gold slot contacts, inspect cables, or check for PCIe transmitter eye margin degradation."
-                badge = f"<span class='badge warning'>⚠️ PCIe Signal Degraded ({signal_findings[0]})</span>"
+                badge = f"<span class='badge warning'>⚠️ PCIe Signal Degraded ({html.escape(str(signal_findings[0]))})</span>"
 
     return {
         "degraded": degraded,

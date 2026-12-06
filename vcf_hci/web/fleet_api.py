@@ -38,7 +38,6 @@ from vcf_hci import (
     generate_host_html_report,
     generate_summary_html,
     get_default_output_dir,
-    normalize_output_dir,
     obfuscate_host_data,
     sanitize_filename,
     update_latest_scan_aliases,
@@ -56,7 +55,7 @@ from vcf_hci.report.excel_export import (
 from vcf_hci.report.readme import write_scan_readme
 from vcf_hci.server_groups import normalize_groups, portable_host_id
 from vcf_hci.summary_io import write_fleet_summary
-from vcf_hci.web.desktop import _is_safe_desktop_folder
+from vcf_hci.web.desktop import _is_safe_desktop_folder, _resolve_safe_output_dir
 from vcf_hci.web.job_guard import exclusive_fleet_change
 from vcf_hci.web.scan_worker import (
     _broadcast,
@@ -254,7 +253,10 @@ class FleetApiMixin(_ApiMixinBase):
             return
 
         # Prepare unique assemble output directory
-        base_outdir = normalize_output_dir(output_dir_param or get_default_output_dir())
+        base_outdir = _resolve_safe_output_dir(output_dir_param or "", bool(self._is_remote_server()))
+        if not base_outdir:
+            self._send_json({"error": "output_dir is outside allowed directories"}, 400)
+            return
         outdir = os.path.join(base_outdir, f"assembled_{time.strftime('%Y%m%d_%H%M%S')}")
         os.makedirs(outdir, exist_ok=True)
         data_dir = os.path.join(outdir, "data")
@@ -335,8 +337,19 @@ class FleetApiMixin(_ApiMixinBase):
                                         if ztarget in znames:
                                             dest_report = os.path.join(reports_dir, f"vcf_readiness_{sanitize_filename(ip)}.html")
                                             if not os.path.exists(dest_report):
+                                                chunks = []
+                                                total_read = 0
+                                                with zf.open(ztarget, "r") as zstream:
+                                                    while True:
+                                                        chunk = zstream.read(65_536)
+                                                        if not chunk:
+                                                            break
+                                                        total_read += len(chunk)
+                                                        if total_read > 64 * 1024 * 1024:
+                                                            raise ValueError("Report archive member exceeds 64 MiB limit")
+                                                        chunks.append(chunk)
                                                 with open(dest_report, "wb") as df:
-                                                    df.write(zf.read(ztarget))
+                                                    df.write(b"".join(chunks))
                                             break
                                     if dest_report:
                                         break

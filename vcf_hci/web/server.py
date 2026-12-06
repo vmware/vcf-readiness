@@ -340,6 +340,32 @@ class _ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    def server_bind(self):
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            # Keep allow_reuse_address=True for metadata compatibility, while enforcing
+            # SO_EXCLUSIVEADDRUSE on the actual Win32 listening socket.
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            self.socket.bind(self.server_address)
+            self.server_address = self.socket.getsockname()
+            host, port = self.server_address[:2]
+            self.server_name = socket.getfqdn(host)
+            self.server_port = port
+            return
+        super().server_bind()
+
+    def process_request_thread(self, request, client_address):
+        tls_ctx = getattr(self, "_tls_context", None)
+        if tls_ctx is not None:
+            try:
+                request.settimeout(10.0)
+                request = tls_ctx.wrap_socket(request, server_side=True)
+                request.settimeout(None)
+            except (ssl.SSLError, OSError) as exc:
+                logger.debug("TLS handshake failed (%s): %s", client_address, exc)
+                self.shutdown_request(request)
+                return
+        super().process_request_thread(request, client_address)
+
     def __init__(
         self,
         server_address,
@@ -1168,7 +1194,8 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
             if name in profiles:
                 del profiles[name]
                 _save_profiles(profiles)
-                _SecretStore.delete(f"profile:{name}")
+                if not self._is_remote_server():
+                    _SecretStore.delete(f"profile:{name}")
             self._send_json({"ok": True})
         elif path == "/api/hcl":
             with _state_lock:
@@ -1234,11 +1261,7 @@ def make_server(
     server.vinv_job = {}
     server.vinv_library = VinvLibrary()
     if ctx is not None:
-        try:
-            server.socket = ctx.wrap_socket(server.socket, server_side=True)
-        except Exception:
-            server.server_close()
-            raise
+        server._tls_context = ctx
         server.tls_enabled = True
     return server
 
@@ -1249,14 +1272,18 @@ def _find_free_port(preferred: int = 7182, host: str = "127.0.0.1") -> int:
     for port in ports:
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if sys.platform != "win32":
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                elif hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 s.bind((host, port))
                 return port
         except OSError:
             continue
     # Fallback: let the OS pick
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if sys.platform != "win32":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((host, 0))
         return s.getsockname()[1]
 
@@ -1454,7 +1481,8 @@ def main() -> None:
     # Serve in a daemon thread so Ctrl-C stops it immediately
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
-    server.update_checker.start()
+    if not args.import_hcl and not args.no_hcl_auto_refresh:
+        server.update_checker.start()
     from vcf_hci.web.hcl_startup import start_hcl_refresh
     start_hcl_refresh(disabled=args.no_hcl_auto_refresh, imported_bundle=args.import_hcl)
 

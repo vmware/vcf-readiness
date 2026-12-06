@@ -11,6 +11,7 @@ from vcf_hci.compat_engine import (
 )
 from vcf_hci.hcl import lookup_unique_hcl_device
 from vcf_hci.report.firmware_identity import match_firmware_nics
+from vcf_hci.report.firmware_readiness import safe_bcg_url
 from vcf_hci.report.helpers import _h, badge
 
 
@@ -81,7 +82,8 @@ def render_os_card(host_os: Dict[str, Any]) -> str:
     _os_upd_lbl = _h(host_os.get("esxi_update_label", ""))
     _os_eol_b   = host_os.get("eol_badge", "")
     _os_src     = _h(host_os.get("source", ""))
-    _os_kb_url  = host_os.get("kb_url", "")
+    _raw_kb_url = str(host_os.get("kb_url") or "").strip()
+    _os_kb_url  = _raw_kb_url if _raw_kb_url.lower().startswith("https://") else ""
     _os_agent_n = _h(host_os.get("agent_note", ""))
     _os_vcf_n   = _h(host_os.get("vcf_upgrade_note", ""))
     _os_badge   = host_os.get("badge", "")
@@ -110,7 +112,7 @@ def render_os_card(host_os: Dict[str, Any]) -> str:
     if _os_src:
         _os_source_line = (
             f"<br><small style='color:var(--text-muted)'>Source: {_os_src}"
-            + (f" &nbsp;&nbsp;<a href='{_os_kb_url}' target='_blank' class='btn-link' style='font-size:.78rem'>🔗 KB ↗</a>" if _os_kb_url else "")
+            + (f" &nbsp;&nbsp;<a href='{_h(_os_kb_url)}' target='_blank' rel='noopener noreferrer' class='btn-link' style='font-size:.78rem'>🔗 KB ↗</a>" if _os_kb_url else "")
             + "</small>"
         )
 
@@ -464,7 +466,11 @@ def render_firmware_inventory_section(data: Dict[str, Any], sys_info: Dict[str, 
                     f_name, f_ver
                 )
 
-        bcg_link_html = f'<a href="{bcg_url}" target="_blank" class="btn-link" style="font-size:.78rem">🔗 BCG Search ↗</a>'
+        safe_bcg = safe_bcg_url(bcg_url)
+        bcg_link_html = (
+            f'<a href="{_h(safe_bcg)}" target="_blank" rel="noopener noreferrer" class="btn-link" style="font-size:.78rem">🔗 BCG Search ↗</a>'
+            if safe_bcg else "<span style='color:var(--text-muted)'>—</span>"
+        )
 
         sub_desc_html = f'<br><small style="color:var(--text-muted)">{_h(sub_desc)}</small>' if sub_desc else ''
         _fw_inv_rows += (

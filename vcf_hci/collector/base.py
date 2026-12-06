@@ -701,7 +701,7 @@ class BaseRedfishCollector(
         if self.session_uri and self.session_token:
             try:
                 mgr = RedfishSessionManager(
-                    self.host,
+                    self.host_url,
                     self.session_uri,
                     self.session_token,
                     self.ssl_context,

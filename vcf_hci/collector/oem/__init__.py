@@ -22,7 +22,12 @@ from typing import Optional
 logger = logging.getLogger("vcf_assess")
 
 from vcf_hci.logging_utils import strip_url_userinfo
-from vcf_hci.tls_utils import build_bmc_opener, build_pinned_opener, build_ssl_context
+from vcf_hci.tls_utils import (
+    build_bmc_opener,
+    build_pinned_opener,
+    build_ssl_context,
+    url_is_allowed_bmc_target,
+)
 
 from .asrock import ASRockCollector
 from .cisco import CiscoCollector
@@ -120,17 +125,22 @@ def create_collector(
 
     effective_probe_timeout = probe_timeout if probe_timeout is not None else min(12, max(8, int(host_timeout * 0.05)))
 
-    def _fetch_json(endpoint: str, timeout: Optional[int] = None) -> dict:
+    def _fetch_json(endpoint: str, timeout: Optional[int] = None, send_auth: bool = True) -> dict:
         if not endpoint:
             return {}
         if not endpoint.startswith("http"):
             url = f"{base_host_url}{endpoint if endpoint.startswith('/') else '/' + endpoint}"
         else:
             url = endpoint
+        if not url_is_allowed_bmc_target(url, base_host_url, scheme=scheme):
+            logger.warning("Refusing off-target Redfish probe URL during collector discovery: %s", url)
+            return {}
         req = urllib.request.Request(url)
-        req.add_header("Authorization", f"Basic {auth}")
+        if send_auth:
+            req.add_header("Authorization", f"Basic {auth}")
         req.add_header("Accept", "application/json")
         t_out = timeout or effective_probe_timeout
+        max_bytes = 16 * 1024 * 1024
         for attempt in range(2):
             try:
                 is_mocked = not hasattr(urllib.request.urlopen, "__code__") or "Mock" in type(urllib.request.urlopen).__name__ or hasattr(urllib.request.urlopen, "mock")
@@ -138,17 +148,26 @@ def create_collector(
                     status, _headers, raw = transport.request("GET", url, timeout=t_out)
                     if status != 200:
                         return {}
+                    if len(raw) > max_bytes:
+                        logger.warning("Refusing oversized Redfish probe payload from %s", url)
+                        return {}
                     try:
                         return json.loads(raw)
                     except json.JSONDecodeError:
                         return {}
                 if is_mocked:
                     with urllib.request.urlopen(req, timeout=t_out, context=ctx) as r:
-                        return json.loads(r.read().decode("utf-8", errors="replace"))
+                        raw = r.read(max_bytes + 1)
+                        if len(raw) > max_bytes:
+                            return {}
+                        return json.loads(raw.decode("utf-8", errors="replace"))
                 else:
                     fetch_opener = opener if opener is not None else build_bmc_opener(ssl_context=ctx)
                     with fetch_opener.open(req, timeout=t_out) as r:
-                        return json.loads(r.read().decode("utf-8", errors="replace"))
+                        raw = r.read(max_bytes + 1)
+                        if len(raw) > max_bytes:
+                            return {}
+                        return json.loads(raw.decode("utf-8", errors="replace"))
             except Exception as e:
                 err_str = str(e).lower()
                 is_timeout = "timeout" in err_str or "timed out" in err_str
@@ -199,8 +218,8 @@ def create_collector(
                 return cls
         return None
 
-    # Step 1: Probe /redfish/v1 root
-    root_data = _fetch_json("/redfish/v1")
+    # Step 1: Probe /redfish/v1 root (service root is unauthenticated per DMTF Redfish)
+    root_data = _fetch_json("/redfish/v1", send_auth=False)
     cand_text = _extract_vendor_text(root_data)
     matched_cls = _match_vendor(cand_text)
 

@@ -9,6 +9,7 @@ import socket
 import ssl
 import threading
 import time
+import urllib.parse
 import urllib.request
 from contextlib import nullcontext
 from typing import Any, Dict, Optional
@@ -18,8 +19,11 @@ from vcf_hci.tls_utils import (
     StdlibHTTPConnectionPool,
     build_bmc_opener,
     build_pinned_opener,
+    parse_target_authority,
     url_is_allowed_bmc_target,
 )
+
+_MAX_REDFISH_RESPONSE_BYTES = 32 * 1024 * 1024
 
 logger = logging.getLogger("vcf_assess")
 
@@ -68,6 +72,9 @@ _thread_local = threading.local()
 # Prevents hammering BMCs with invalid credentials and tripping account lockouts
 _AUTH_LOCKOUT_LOCK = threading.Lock()
 _AUTH_LOCKOUT_HOSTS: Dict[str, float] = {}
+_AUTH_USER_FAIL_HOSTS: Dict[str, Dict[str, float]] = {}
+_AUTH_LOCKOUT_USERS: Dict[str, float] = {}
+_USERNAME_LOCKOUT_THRESHOLD = 3
 
 _AUTH_EXEMPT_ENDPOINTS = (
     "/telemetryservice",
@@ -125,13 +132,63 @@ def is_host_auth_locked(host: str) -> bool:
         return False
 
 
-def clear_auth_lockout(host: str = "") -> None:
-    """Clear auth lockout for a specific host, or all hosts if host is empty."""
+def clear_auth_lockout(host: str = "", username: str = "") -> None:
+    """Clear auth lockout for a specific host/username, or all entries if both are empty."""
     with _AUTH_LOCKOUT_LOCK:
-        if host:
-            _AUTH_LOCKOUT_HOSTS.pop(str(host).strip().lower(), None)
-        else:
+        if not host and not username:
             _AUTH_LOCKOUT_HOSTS.clear()
+            _AUTH_USER_FAIL_HOSTS.clear()
+            _AUTH_LOCKOUT_USERS.clear()
+            return
+        if host:
+            h_clean = str(host).strip().lower()
+            _AUTH_LOCKOUT_HOSTS.pop(h_clean, None)
+            for hosts_map in _AUTH_USER_FAIL_HOSTS.values():
+                hosts_map.pop(h_clean, None)
+        if username:
+            u_clean = str(username).strip().lower()
+            _AUTH_USER_FAIL_HOSTS.pop(u_clean, None)
+            _AUTH_LOCKOUT_USERS.pop(u_clean, None)
+
+
+def record_username_auth_failure(username: str, host: str, ttl_seconds: float = 1800.0) -> bool:
+    """Track distinct-host 401 failures per username; lock out username after threshold to protect AD/PAM."""
+    u_clean = str(username or "").strip().lower()
+    if not u_clean:
+        return False
+    h_clean = str(host or "").strip().lower() or "_unknown"
+    now = time.time()
+    cutoff = now - max(ttl_seconds, 60.0)
+    with _AUTH_LOCKOUT_LOCK:
+        hosts_map = _AUTH_USER_FAIL_HOSTS.setdefault(u_clean, {})
+        for old_h in [k for k, ts in hosts_map.items() if ts < cutoff]:
+            del hosts_map[old_h]
+        hosts_map[h_clean] = now
+        if len(hosts_map) >= _USERNAME_LOCKOUT_THRESHOLD:
+            _AUTH_LOCKOUT_USERS[u_clean] = now + ttl_seconds
+            logger.warning(
+                "Username '%s' failed root authentication across %d distinct hosts — tripping AD/PAM lockout circuit-breaker for %.0fs",
+                u_clean, len(hosts_map), ttl_seconds,
+            )
+            return True
+    return False
+
+
+def is_username_auth_locked(username: str) -> bool:
+    """Check whether a username is globally paused due to multi-host authentication failures."""
+    u_clean = str(username or "").strip().lower()
+    if not u_clean:
+        return False
+    now = time.time()
+    with _AUTH_LOCKOUT_LOCK:
+        expiry = _AUTH_LOCKOUT_USERS.get(u_clean)
+        if expiry is None:
+            return False
+        if now < expiry:
+            return True
+        del _AUTH_LOCKOUT_USERS[u_clean]
+        _AUTH_USER_FAIL_HOSTS.pop(u_clean, None)
+        return False
 
 
 def compute_request_pacing(collector: Any) -> float:
@@ -171,7 +228,8 @@ class RedfishSessionManager:
         # Safely normalize session URI regardless of relative path or absolute URL
         raw_uri = str(session_uri or "").strip()
         if raw_uri and not raw_uri.startswith("http://") and not raw_uri.startswith("https://"):
-            self.session_uri = f"https://{host}/{raw_uri.lstrip('/')}"
+            origin = host if "://" in host else f"https://{host}"
+            self.session_uri = f"{origin.rstrip('/')}/{raw_uri.lstrip('/')}"
         else:
             self.session_uri = raw_uri
         self.session_token = session_token
@@ -192,8 +250,26 @@ class RedfishSessionManager:
         if not self.session_uri or not self.session_token:
             return
         delete_url = self.session_uri
-        if not delete_url.startswith("http://") and not delete_url.startswith("https://"):
-            delete_url = f"https://{self.host}/{delete_url.lstrip('/')}"
+        scheme, dial_host, port = parse_target_authority(self.host, default_scheme="https")
+        try:
+            parsed = urllib.parse.urlsplit(delete_url)
+            match = re.fullmatch(r"/redfish/v1/(?:sessionservice/)?sessions/([a-z0-9._~-]+)/?", parsed.path, re.I)
+            allowed = (
+                parsed.scheme == scheme
+                and parsed.username is None
+                and not parsed.query
+                and not parsed.fragment
+                and match is not None
+                and match.group(1) not in {".", ".."}
+                and url_is_allowed_bmc_target(delete_url, dial_host or self.host, scheme=scheme, port=port)
+            )
+        except ValueError:
+            allowed = False
+        if not allowed:
+            logger.warning("Refusing invalid Redfish session DELETE destination")
+            self.session_uri = ""
+            self.session_token = ""
+            return
         req = urllib.request.Request(
             url=delete_url,
             method="DELETE",
@@ -239,9 +315,14 @@ def redfish_get(
         return None
 
     target_host = str(getattr(collector, "host", "") or "").strip().lower()
+    target_user = str(getattr(collector, "username", "") or "").strip().lower()
     is_mocked = not hasattr(urllib.request.urlopen, "__code__") or "Mock" in type(urllib.request.urlopen).__name__ or hasattr(urllib.request.urlopen, "mock")
     if not is_mocked and is_host_auth_locked(target_host):
         logger.debug("[%s] Host is currently in auth lockout circuit-breaker — skipping GET %s", target_host, endpoint)
+        collector.auth_failed = True
+        return None
+    if not is_mocked and target_user and is_username_auth_locked(target_user):
+        logger.warning("[%s] Username '%s' is in multi-host auth lockout circuit-breaker — skipping GET %s", target_host, target_user, endpoint)
         collector.auth_failed = True
         return None
 
@@ -282,6 +363,12 @@ def redfish_get(
         url = f"{collector.host_url}{ep_clean}"
     else:
         url = f"{collector.base_url}/{ep_clean.lstrip('/')}"
+
+    target_scheme = str(getattr(collector, "scheme", "https") or "https")
+    target_port = getattr(collector, "port", None)
+    if target_host and not url_is_allowed_bmc_target(url, target_host, target_scheme, target_port):
+        logger.debug("Refusing off-target Redfish GET for %s", url)
+        return None
 
     parsed_path = url.split("://", 1)[-1].split("/", 1)[-1]
     path_suffix = f"/{parsed_path.lstrip('/')}"
@@ -365,7 +452,10 @@ def redfish_get(
                 req = urllib.request.Request(url, headers=headers)
                 resp_cm = opener.open(req, timeout=timeout) if opener is not None else urllib.request.urlopen(req, timeout=timeout, context=ssl_ctx)
                 with resp_cm as r:
-                    raw = r.read()
+                    raw = r.read(_MAX_REDFISH_RESPONSE_BYTES + 1)
+                    if len(raw) > _MAX_REDFISH_RESPONSE_BYTES:
+                        logger.warning("Refusing oversized Redfish response from %s", url)
+                        return None
                     if isinstance(raw, bytes):
                         raw = raw.decode("utf-8", errors="replace")
                     status_val = getattr(r, "status", None) or getattr(r, "code", None)
@@ -383,12 +473,6 @@ def redfish_get(
                         raise RuntimeError("Host-local transport failed; direct fallback refused") from None
                     if "timed out" in str(exc).lower():
                         raise socket.timeout(str(exc)) from exc
-                    target_host = str(getattr(collector, "host", "") or "")
-                    target_scheme = str(getattr(collector, "scheme", "https") or "https")
-                    target_port = getattr(collector, "port", None)
-                    if not url_is_allowed_bmc_target(url, target_host, target_scheme, target_port):
-                        logger.debug("Refusing off-target HTTP fallback for %s", url)
-                        return None
                     logger.debug("Connection pool request failed for %s (%s); falling back to urllib.request", url, exc)
                     req = urllib.request.Request(url, headers=headers)
                     pins = getattr(collector, "pinned_thumbprints", None) or None
@@ -398,7 +482,9 @@ def redfish_get(
                         tls_observer=conn_pool.record_tls_session if isinstance(conn_pool, StdlibHTTPConnectionPool) else None,
                     )
                     with fallback_opener.open(req, timeout=timeout) as r:
-                        raw = r.read()
+                        raw = r.read(_MAX_REDFISH_RESPONSE_BYTES + 1)
+                        if len(raw) > _MAX_REDFISH_RESPONSE_BYTES:
+                            return None
                         if isinstance(raw, bytes):
                             raw = raw.decode("utf-8", errors="replace")
                         status_val = getattr(r, "status", None) or getattr(r, "code", None)
@@ -408,13 +494,21 @@ def redfish_get(
                 with opener.open(req, timeout=timeout) as r:
                     status_val = getattr(r, "status", None) or getattr(r, "code", None)
                     status = status_val if isinstance(status_val, int) else 200
-                    raw = r.read().decode("utf-8", errors="replace")
+                    raw_bytes = r.read(_MAX_REDFISH_RESPONSE_BYTES + 1)
+                    if len(raw_bytes) > _MAX_REDFISH_RESPONSE_BYTES:
+                        logger.warning("Refusing oversized Redfish response from %s", url)
+                        return None
+                    raw = raw_bytes.decode("utf-8", errors="replace")
             else:
                 req = urllib.request.Request(url, headers=headers)
                 with build_bmc_opener(ssl_context=ssl_ctx).open(req, timeout=timeout) as r:
                     status_val = getattr(r, "status", None) or getattr(r, "code", None)
                     status = status_val if isinstance(status_val, int) else 200
-                    raw = r.read().decode("utf-8", errors="replace")
+                    raw_bytes = r.read(_MAX_REDFISH_RESPONSE_BYTES + 1)
+                    if len(raw_bytes) > _MAX_REDFISH_RESPONSE_BYTES:
+                        logger.warning("Refusing oversized Redfish response from %s", url)
+                        return None
+                    raw = raw_bytes.decode("utf-8", errors="replace")
 
             stage_fn = getattr(collector, "_update_stage", None)
             retry_hook = getattr(collector, "oem_handle_retry", None)
@@ -503,7 +597,13 @@ def redfish_get(
 
                 if status == 401:
                     if getattr(collector, "session_token", ""):
-                        logger.debug(f"Session token expired for {url} (HTTP 401). Clearing session and retrying with Basic Auth...")
+                        logger.debug(f"Session token expired for {url} (HTTP 401). Closing session and retrying with Basic Auth...")
+                        close_fn = getattr(collector, "_close_session", None)
+                        if callable(close_fn):
+                            try:
+                                close_fn()
+                            except Exception:
+                                pass
                         collector.session_token = ""
                         collector.session_uri = ""
                         headers.pop("X-Auth-Token", None)
@@ -524,6 +624,8 @@ def redfish_get(
                                     logger.debug("Credential provider invalidation failed: %s", inv_err)
                             if not is_mocked:
                                 record_auth_lockout(target_host)
+                                if target_user:
+                                    record_username_auth_failure(target_user, target_host)
                 elif status == 403:
                     if critical and not is_auth_exempt and _is_root_system_url(url):
                         collector.auth_failed = True
@@ -602,7 +704,13 @@ def redfish_get(
 
             if e.code == 401:
                 if getattr(collector, "session_token", ""):
-                    logger.debug(f"Session token expired for {url} (HTTP 401). Clearing session and retrying with Basic Auth...")
+                    logger.debug(f"Session token expired for {url} (HTTP 401). Closing session and retrying with Basic Auth...")
+                    close_fn = getattr(collector, "_close_session", None)
+                    if callable(close_fn):
+                        try:
+                            close_fn()
+                        except Exception:
+                            pass
                     collector.session_token = ""
                     collector.session_uri = ""
                     headers.pop("X-Auth-Token", None)
@@ -623,6 +731,8 @@ def redfish_get(
                                 logger.debug("Credential provider invalidation failed: %s", inv_err)
                         if not is_mocked:
                             record_auth_lockout(target_host)
+                            if target_user:
+                                record_username_auth_failure(target_user, target_host)
             elif e.code == 403:
                 if critical and not is_auth_exempt and _is_root_system_url(url):
                     collector.auth_failed = True

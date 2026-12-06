@@ -5,6 +5,7 @@ described by age when the catalog records a release date and the host reports on
 ROM and controller family codes are compared on their own so a new family is not
 scored against a retired one.
 """
+import html
 import re
 from datetime import date
 from typing import Any, Dict, Optional, Tuple
@@ -319,10 +320,10 @@ def _result(currency: str, age: str, latest: str) -> dict:
 
 def currency_badge(installed: str, verdict: dict, *, bios: bool) -> str:
     """HTML badge. Newer than the catalog is never warning or danger."""
-    shown = str(installed or "N/A")
-    latest = verdict.get("latest_version") or "N/A"
+    shown = html.escape(str(installed or "N/A"))
+    latest = html.escape(str(verdict.get("latest_version") or "N/A"))
     currency = verdict.get("currency")
-    age = str(verdict.get("age_note") or "").strip()
+    age = html.escape(str(verdict.get("age_note") or "").strip())
     tail = f" — {age}" if age else ""
     if currency in ("ahead", "current"):
         if bios:

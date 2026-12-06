@@ -13,8 +13,11 @@ import time
 import urllib.request
 import uuid
 import xml.etree.ElementTree as ET
+import xml.parsers.expat
 from typing import Optional
 from urllib.error import HTTPError, URLError
+from xml.sax.saxutils import escape as _xml_escape
+from xml.sax.saxutils import quoteattr as _xml_quoteattr
 
 from vcf_hci.bcg_links import BCGLinkGenerator
 from vcf_hci.compat_engine import VCF9CompatibilityEngine, evaluate_bios_version
@@ -22,19 +25,32 @@ from vcf_hci.protocol import _AMT_BASE, _CIM_BASE, _DCIM_BASE, _MEM_TYPE_MAP
 from vcf_hci.tls_utils import (
     MetadataPinnedHTTPHandler,
     MetadataPinnedHTTPSHandler,
+    SameHostRedirectHandler,
     build_ssl_context,
 )
 
 logger = logging.getLogger("vcf_assess")
+_MAX_WSMAN_XML_BYTES = 8 * 1024 * 1024
 
 
 def _safe_xml_fromstring(xml_text: str) -> Optional[ET.Element]:
-    """Parse XML defensively, rejecting DTD/ENTITY declarations (XXE mitigation for Python < 3.11)."""
+    """Parse XML defensively, rejecting DTD/ENTITY declarations via expat."""
     if not xml_text or not isinstance(xml_text, str):
         return None
     upper = xml_text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         logger.warning("Rejected XML payload containing prohibited DTD / ENTITY declaration")
+        return None
+    parser = xml.parsers.expat.ParserCreate()
+    def _reject_dtd(*_args, **_kwargs):
+        raise ValueError("Prohibited XML DTD/ENTITY declaration")
+    parser.StartDoctypeDeclHandler = _reject_dtd
+    parser.EntityDeclHandler = _reject_dtd
+    parser.ExternalEntityRefHandler = _reject_dtd
+    try:
+        parser.Parse(xml_text.encode("utf-8"), True)
+    except (xml.parsers.expat.ExpatError, ValueError) as exc:
+        logger.warning("Rejected unsafe WS-Man XML payload: %s", exc)
         return None
     return ET.fromstring(xml_text)
 
@@ -91,26 +107,28 @@ class WsManCollector:
         self.cancel_event = None
         self.skipped = False
         self.timed_out = False
-        self.host_timeout = 300  # Default 5-minute max runtime limit per host (0 to disable)
+        self.host_timeout = 300 if host_timeout is None else host_timeout
         self.scan_start_time = None
         self.stage_callback = None
         self.ssl_context = ssl_context or build_ssl_context(verify_ssl=verify_ssl, ca_bundle=ca_bundle)
         self.ssl_error = None
 
         # AMT uses Digest auth; DASH uses Basic auth.
+        proxy_h = urllib.request.ProxyHandler({})
+        redir_h = SameHostRedirectHandler()
         if protocol == "amt":
             pw_mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
             pw_mgr.add_password(None, self.endpoint, username, password)
             digest_h = urllib.request.HTTPDigestAuthHandler(pw_mgr)
             http_h = MetadataPinnedHTTPHandler()
             https_h = MetadataPinnedHTTPSHandler(context=self.ssl_context)
-            self._opener = urllib.request.build_opener(digest_h, http_h, https_h)
+            self._opener = urllib.request.build_opener(proxy_h, redir_h, digest_h, http_h, https_h)
         else:
             token = base64.b64encode(f"{username}:{password}".encode()).decode()
             self._basic_auth = f"Basic {token}"
             http_h = MetadataPinnedHTTPHandler()
             https_h = MetadataPinnedHTTPSHandler(context=self.ssl_context)
-            self._opener = urllib.request.build_opener(http_h, https_h)
+            self._opener = urllib.request.build_opener(proxy_h, redir_h, http_h, https_h)
 
     def close(self):
         """No-op close method for context manager compatibility."""
@@ -131,7 +149,7 @@ class WsManCollector:
         selectors = ""
         if selector_set:
             items = "".join(
-                f'<wsman:Selector Name="{k}">{v}</wsman:Selector>'
+                f'<wsman:Selector Name={_xml_quoteattr(str(k))}>{_xml_escape(str(v))}</wsman:Selector>'
                 for k, v in selector_set.items()
             )
             selectors = f"<wsman:SelectorSet>{items}</wsman:SelectorSet>"
@@ -143,9 +161,9 @@ class WsManCollector:
             ' xmlns:wsman="http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd"'
             ' xmlns:wsen="http://schemas.xmlsoap.org/ws/2004/09/enumeration">'
             "<s:Header>"
-            f"<wsa:Action>{action}</wsa:Action>"
-            f"<wsa:To>{self.endpoint}</wsa:To>"
-            f"<wsman:ResourceURI>{resource_uri}</wsman:ResourceURI>"
+            f"<wsa:Action>{_xml_escape(str(action))}</wsa:Action>"
+            f"<wsa:To>{_xml_escape(str(self.endpoint))}</wsa:To>"
+            f"<wsman:ResourceURI>{_xml_escape(str(resource_uri))}</wsman:ResourceURI>"
             f"<wsa:MessageID>{msg_id}</wsa:MessageID>"
             "<wsa:ReplyTo><wsa:Address>"
             "http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous"
@@ -206,7 +224,11 @@ class WsManCollector:
             req.add_header("Authorization", self._basic_auth)
         try:
             with self._opener.open(req, timeout=10) as r:
-                raw = r.read().decode("utf-8", errors="replace")
+                raw_bytes = r.read(_MAX_WSMAN_XML_BYTES + 1)
+                if len(raw_bytes) > _MAX_WSMAN_XML_BYTES:
+                    logger.warning("Rejected oversized WS-Man XML response from %s", resource_uri)
+                    return None
+                raw = raw_bytes.decode("utf-8", errors="replace")
                 root = _safe_xml_fromstring(raw)
                 if root is None:
                     return None
@@ -267,10 +289,10 @@ class WsManCollector:
             if self._is_cancelled_or_skipped():
                 break
             pull_body = (
-                f"<wsen:Pull>"
-                f"<wsen:EnumerationContext>{enum_ctx}</wsen:EnumerationContext>"
-                f"<wsen:MaxElements>50</wsen:MaxElements>"
-                f"</wsen:Pull>"
+                "<wsen:Pull>"
+                f"<wsen:EnumerationContext>{_xml_escape(enum_ctx)}</wsen:EnumerationContext>"
+                "<wsen:MaxElements>50</wsen:MaxElements>"
+                "</wsen:Pull>"
             )
             pull_el = self._post(resource_uri, pull_action, pull_body)
             if pull_el is None:

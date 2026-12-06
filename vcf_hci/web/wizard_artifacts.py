@@ -101,8 +101,12 @@ def save_artifacts(handler: Any) -> None:
         if not hardware:
             import uuid
 
-            from vcf_hci.logging_utils import normalize_output_dir
-            outdir = os.path.join(normalize_output_dir(data.get('output_dir')), sanitize_filename('Assessment_' + uuid.uuid4().hex))
+            from vcf_hci.web.desktop import _resolve_safe_output_dir
+            base_outdir = _resolve_safe_output_dir(data.get('output_dir'), bool(handler._is_remote_server()))
+            if not base_outdir:
+                handler._send_json({'error': 'output_dir is outside allowed directories.'}, 400)
+                return
+            outdir = os.path.join(base_outdir, sanitize_filename('Assessment_' + uuid.uuid4().hex))
         if not outdir or (hardware and not os.path.isdir(outdir)):
             handler._send_json({'error': 'The completed scan directory is unavailable.'}, 409)
             return

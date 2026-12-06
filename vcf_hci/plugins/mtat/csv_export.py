@@ -12,10 +12,13 @@ from vcf_hci.plugins.mtat.constants import (
 )
 from vcf_hci.plugins.mtat.models import Assessment, HostRow, VmRow
 from vcf_hci.plugins.mtat.numbers import format_number
+from vcf_hci.report.csv_export import sanitize_csv_cell
 
 
 def csv_field(value: object) -> str:
-    text = "" if value is None else str(value)
+    if value is None:
+        return ""
+    text = str(sanitize_csv_cell(value))
     if any(character in text for character in '",\r\n'):
         return '"%s"' % text.replace('"', '""')
     return text

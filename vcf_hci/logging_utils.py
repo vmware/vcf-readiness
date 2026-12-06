@@ -58,9 +58,20 @@ def configure_logging(debug: bool = False, log_file: Optional[str] = None, mode:
 
     if log_file:
         file_mode = mode if mode in ("w", "a") else "w"
+        _open_flags = os.O_WRONLY | os.O_CREAT | (os.O_APPEND if file_mode == "a" else os.O_TRUNC)
+        try:
+            _fd = os.open(log_file, _open_flags, 0o600)
+            os.close(_fd)
+        except Exception:
+            pass
         _file_h = logging.FileHandler(log_file, mode=file_mode, encoding="utf-8")
         try:
             os.chmod(log_file, 0o600)
+        except Exception:
+            pass
+        try:
+            from vcf_hci.vault.store import _harden_file
+            _harden_file(log_file)
         except Exception:
             pass
         _file_h.setFormatter(fmt)
@@ -96,6 +107,20 @@ def sanitize_filename(name: str) -> str:
     return name or "_"
 
 
+_CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
+_LINK_LOCAL_V4 = ipaddress.ip_network("169.254.0.0/16")
+_LINK_LOCAL_V6 = ipaddress.ip_network("fe80::/10")
+_NAT64_PREFIX = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL_PREFIX = ipaddress.ip_network("64:ff9b:1::/48")
+_LOCAL_TARGET_SUFFIXES = (".local", ".internal", ".lan", ".home.arpa")
+
+
+def _is_private_ip_obj(ip_obj) -> bool:
+    if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+        return True
+    return isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in _CGNAT_NETWORK
+
+
 def is_private_or_local_target(target: str) -> bool:
     """Check if a target IP address or hostname is a private/local/loopback network address.
 
@@ -109,24 +134,32 @@ def is_private_or_local_target(target: str) -> bool:
     """
     if not target or not isinstance(target, str):
         return False
-    clean = target.strip().lower()
+    clean = target.strip().lower().rstrip(".")
+    if clean.startswith("[") and clean.endswith("]"):
+        clean = clean[1:-1]
     if clean in ("localhost", "127.0.0.1", "::1"):
-        return True
-    if clean.endswith((".local", ".internal", ".lan", ".home.arpa")):
         return True
 
     # Try parsing as IP
     try:
         ip_obj = ipaddress.ip_address(clean)
-        return bool(ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved)
+        return _is_private_ip_obj(ip_obj)
     except ValueError:
-        # If hostname, try resolving IP address
-        try:
-            resolved = socket.gethostbyname(clean)
-            ip_obj = ipaddress.ip_address(resolved)
-            return bool(ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved)
-        except Exception:
-            return False
+        pass
+
+    # If hostname, inspect all resolved addresses so spoofed/public DNS names cannot hide behind .local
+    try:
+        infos = socket.getaddrinfo(clean, None, 0, socket.SOCK_STREAM)
+        addrs = []
+        for info in infos:
+            addr = info[4][0]
+            if isinstance(addr, str):
+                addrs.append(addr.split("%", 1)[0])
+        if addrs:
+            return all(_is_private_ip_obj(ipaddress.ip_address(a)) for a in addrs)
+    except Exception:
+        pass
+    return clean.endswith(_LOCAL_TARGET_SUFFIXES)
 
 
 _CLOUD_METADATA_IPS = {
@@ -134,6 +167,9 @@ _CLOUD_METADATA_IPS = {
     "169.254.169.253",
     "169.254.169.123",
     "169.254.170.2",
+    "100.100.100.200",
+    "168.63.129.16",
+    "192.0.0.192",
     "fd00:ec2::254",
 }
 _CLOUD_METADATA_HOSTNAMES = {
@@ -154,13 +190,24 @@ def _is_cloud_metadata_ip(ip_str: str) -> bool:
     except ValueError:
         return False
     if isinstance(ip_obj, ipaddress.IPv6Address):
-        mapped = ip_obj.ipv4_mapped
-        if mapped is not None:
-            return _is_cloud_metadata_ip(str(mapped))
-        return ip_obj.exploded == ipaddress.ip_address("fd00:ec2::254").exploded
+        if ip_obj in _LINK_LOCAL_V6 or ip_obj.exploded == ipaddress.ip_address("fd00:ec2::254").exploded:
+            return True
+        if ip_obj.ipv4_mapped is not None:
+            return _is_cloud_metadata_ip(str(ip_obj.ipv4_mapped))
+        if ip_obj.sixtofour is not None:
+            return _is_cloud_metadata_ip(str(ip_obj.sixtofour))
+        if ip_obj.teredo is not None:
+            return _is_cloud_metadata_ip(str(ip_obj.teredo[0])) or _is_cloud_metadata_ip(str(ip_obj.teredo[1]))
+        if ip_obj in _NAT64_PREFIX or ip_obj in _NAT64_LOCAL_PREFIX:
+            embedded_v4 = ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF)
+            return _is_cloud_metadata_ip(str(embedded_v4))
+        # Deprecated IPv4-compatible IPv6 (::w.x.y.z) excluding :: and ::1
+        if (int(ip_obj) >> 32) == 0 and int(ip_obj) not in (0, 1):
+            embedded_v4 = ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF)
+            return _is_cloud_metadata_ip(str(embedded_v4))
+        return False
     if isinstance(ip_obj, ipaddress.IPv4Address):
-        octets = ip_obj.exploded.split(".")
-        return octets[0] == "169" and octets[1] == "254" and octets[2] in ("169", "170")
+        return ip_obj in _LINK_LOCAL_V4 or str(ip_obj) in _CLOUD_METADATA_IPS
     return False
 
 
@@ -332,24 +379,14 @@ def resolve_target_fqdn(ip: str, timeout: float = 3.0) -> Optional[str]:
             is_ip = False
 
         if not is_ip:
-            # It is already a hostname; verify forward resolution
-            old_timeout = socket.getdefaulttimeout()
-            try:
-                socket.setdefaulttimeout(timeout)
-                socket.gethostbyname(clean_ip)
-            finally:
-                socket.setdefaulttimeout(old_timeout)
+            # It is already a hostname; verify forward resolution without mutating global socket timeout
+            socket.getaddrinfo(clean_ip, None, 0, socket.SOCK_STREAM)
             with _DNS_LOCK:
                 _DNS_CACHE[clean_ip] = clean_ip
             return clean_ip
 
-        # Reverse PTR lookup
-        old_timeout = socket.getdefaulttimeout()
-        try:
-            socket.setdefaulttimeout(timeout)
-            hostname, _, _ = socket.gethostbyaddr(clean_ip)
-        finally:
-            socket.setdefaulttimeout(old_timeout)
+        # Reverse PTR lookup (gethostbyaddr never respects socket.setdefaulttimeout)
+        hostname, _, _ = socket.gethostbyaddr(clean_ip)
 
         if not hostname:
             with _DNS_LOCK:
@@ -357,20 +394,16 @@ def resolve_target_fqdn(ip: str, timeout: float = 3.0) -> Optional[str]:
             return None
 
         # Forward confirmation check (FCrDNS)
-        old_timeout = socket.getdefaulttimeout()
-        try:
-            socket.setdefaulttimeout(timeout)
-            resolved_ip = socket.gethostbyname(hostname)
-        finally:
-            socket.setdefaulttimeout(old_timeout)
+        infos = socket.getaddrinfo(hostname, None, 0, socket.SOCK_STREAM)
+        resolved_ips = {info[4][0].split("%", 1)[0] for info in infos if info and info[4]}
 
-        if resolved_ip == clean_ip:
+        if clean_ip in resolved_ips:
             logger.debug("FCrDNS verified: %s -> %s", clean_ip, hostname)
             with _DNS_LOCK:
                 _DNS_CACHE[clean_ip] = hostname
             return hostname
         else:
-            logger.debug("FCrDNS mismatch for IP %s: reverse PTR %s resolved to %s", clean_ip, hostname, resolved_ip)
+            logger.debug("FCrDNS mismatch for IP %s: reverse PTR %s resolved to %s", clean_ip, hostname, sorted(resolved_ips))
             with _DNS_LOCK:
                 _DNS_CACHE[clean_ip] = None
             return None
@@ -456,18 +489,33 @@ def parse_ip_targets(
                 end_ip = int(ipaddress.IPv4Address(f"{e1}.{e2}.{e3}.{end}"))
                 if start_ip > end_ip:
                     raise ValueError(f"Invalid range in '{part}': start address cannot be greater than end address.")
+                span = end_ip - start_ip + 1
+                if not force and (span > max_targets or len(targets) + span > max_targets):
+                    raise ValueError(
+                        f"Target range '{part}' ({span} addresses) exceeds maximum limit of {max_targets}. "
+                        "Use --force to bypass this limit or specify a smaller target range."
+                    )
+                if force and span > 1_048_576:
+                    raise ValueError(f"Target range '{part}' is too large to expand into memory.")
                 targets.extend([str(ipaddress.IPv4Address(i)) for i in range(start_ip, end_ip + 1)])
         elif "/" in part:
             try:
                 net = ipaddress.ip_network(part, strict=False)
-                if net.prefixlen <= 16 and not force:
+                if not force and net.prefixlen <= 16:
                     raise ValueError(f"Refusing to scan CIDR '{part}' with prefix length /{net.prefixlen} (<= /16). Use --force to override.")
+                if not force and (net.num_addresses > max_targets or len(targets) + max(1, net.num_addresses - 2) > max_targets):
+                    raise ValueError(
+                        f"Target CIDR '{part}' ({net.num_addresses} addresses) exceeds maximum limit of {max_targets}. "
+                        "Use --force to bypass this limit or specify a smaller target range."
+                    )
+                if net.num_addresses > 1_048_576:
+                    raise ValueError(f"Target CIDR '{part}' is too large to expand into memory.")
                 if net.num_addresses == 1:
                     targets.append(str(net.network_address))
                 else:
                     targets.extend([str(ip) for ip in net.hosts()])
             except ValueError as exc:
-                if "Refusing to scan CIDR" in str(exc):
+                if any(msg in str(exc) for msg in ("Refusing to scan CIDR", "exceeds maximum limit", "too large to expand")):
                     raise
                 pass
         else:
@@ -1073,18 +1121,22 @@ def update_latest_scan_aliases(scan_dir: str, base_dir: Optional[str] = None) ->
         alias_abs = os.path.join(base_dir, alias_name)
 
         if os.path.isfile(target_abs):
+            import html as _html
+
             rel_target = os.path.join(rel_scan_dir, target_name).replace("\\", "/")
+            esc_target = _html.escape(rel_target, quote=True)
+            js_target = json.dumps(rel_target)
             html_content = (
                 f'<!DOCTYPE html>\n'
                 f'<html>\n'
                 f'<head>\n'
                 f'<meta charset="utf-8">\n'
-                f'<meta http-equiv="refresh" content="0; url={rel_target}">\n'
-                f'<script>window.location.replace("{rel_target}");</script>\n'
+                f'<meta http-equiv="refresh" content="0; url={esc_target}">\n'
+                f'<script>window.location.replace({js_target});</script>\n'
                 f'<title>Redirecting to Latest Report...</title>\n'
                 f'</head>\n'
                 f'<body>\n'
-                f'<p>Redirecting to latest report: <a href="{rel_target}">{rel_target}</a></p>\n'
+                f'<p>Redirecting to latest report: <a href="{esc_target}">{esc_target}</a></p>\n'
                 f'</body>\n'
                 f'</html>\n'
             )
@@ -1121,11 +1173,34 @@ def update_latest_scan_aliases(scan_dir: str, base_dir: Optional[str] = None) ->
 
     if dbg_source:
         try:
+            import tempfile
             with open(dbg_source, "rb") as sf:
                 dbg_data = sf.read()
             for dst in latest_dbg_aliases:
-                with open(dst, "wb") as df:
-                    df.write(dbg_data)
+                fd, tmp_dst = tempfile.mkstemp(prefix=".vcfr_dbg_", suffix=".tmp", dir=base_dir)
+                try:
+                    try:
+                        os.chmod(tmp_dst, 0o600)
+                    except Exception:
+                        pass
+                    with os.fdopen(fd, "wb") as df:
+                        df.write(dbg_data)
+                    os.replace(tmp_dst, dst)
+                    try:
+                        os.chmod(dst, 0o600)
+                    except Exception:
+                        pass
+                    try:
+                        from vcf_hci.vault.store import _harden_file
+                        _harden_file(dst)
+                    except Exception:
+                        pass
+                finally:
+                    if os.path.exists(tmp_dst):
+                        try:
+                            os.unlink(tmp_dst)
+                        except Exception:
+                            pass
                 time.sleep(0.01)
                 os.utime(dst, None)
                 created_aliases[dst] = os.path.relpath(dbg_source, base_dir).replace("\\", "/")

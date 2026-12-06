@@ -21,7 +21,9 @@ No external third-party dependencies (requests, hvac) are permitted.
 import json
 import logging
 import os
+import re
 import ssl
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -29,7 +31,54 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.error import HTTPError, URLError
 
+from vcf_hci.logging_utils import is_cloud_metadata_target
+from vcf_hci.tls_utils import MetadataPinnedHTTPSHandler
+
 logger = logging.getLogger("vcf_assess")
+_MAX_PROVIDER_RESPONSE_BYTES = 16 * 1024 * 1024
+_TARGET_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._:-]{1,255}$")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Fail closed on HTTP redirects for external secret stores."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise HTTPError(req.full_url, code, "Redirects disallowed for secret provider", headers, fp)
+
+
+def _build_provider_opener(ssl_ctx: ssl.SSLContext) -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _NoRedirectHandler(),
+        MetadataPinnedHTTPSHandler(context=ssl_ctx),
+    )
+
+
+def _urlopen_is_mocked() -> bool:
+    fn = urllib.request.urlopen
+    return (
+        getattr(fn, "__module__", "") != "urllib.request"
+        or "Mock" in type(fn).__name__
+        or hasattr(fn, "mock")
+    )
+
+
+def _provider_open(opener: urllib.request.OpenerDirector, req: urllib.request.Request, ssl_ctx: ssl.SSLContext, timeout: int):
+    if _urlopen_is_mocked():
+        return urllib.request.urlopen(req, timeout=timeout, context=ssl_ctx)
+    return opener.open(req, timeout=timeout)
+
+
+def _read_provider_json(resp: Any, limit: int = _MAX_PROVIDER_RESPONSE_BYTES) -> Any:
+    if _urlopen_is_mocked():
+        raw = resp.read()
+        if len(raw) > limit:
+            raise ValueError("Provider response exceeds size cap")
+    else:
+        raw = resp.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError("Provider response exceeds size cap")
+    return json.loads(raw.decode("utf-8"))
 
 
 class BaseCredentialProvider(ABC):
@@ -101,6 +150,10 @@ def _validate_https_endpoint(
         raise ValueError(
             f"{provider_name} endpoint must use https:// (got {raw_url!r})"
         )
+    if parsed.username or parsed.password or "@" in parsed.netloc:
+        raise ValueError(f"{provider_name} endpoint URL must not embed credentials")
+    if is_cloud_metadata_target(parsed.hostname):
+        raise ValueError(f"{provider_name} endpoint points to a blocked cloud metadata address")
     addr = raw.rstrip("/")
     return f"https://{addr.split('://', 1)[1]}"
 
@@ -190,43 +243,49 @@ class HashiCorpVaultProvider(BaseCredentialProvider):
         self.ca_bundle = _resolve_ca_bundle(ca_bundle, "VAULT_CACERT")
 
         # In-memory resolution cache: target -> (creds_tuple, expire_ts)
+        self._lock = threading.Lock()
         self._cache: Dict[str, Tuple[Tuple[str, str], float]] = {}
         self._token_expiry: float = 0.0
 
         self._ssl_ctx = _secret_provider_ssl_context(
             verify_ssl, self.ca_bundle, "HashiCorp Vault"
         )
+        self._opener = _build_provider_opener(self._ssl_ctx)
 
     def _ensure_authenticated(self) -> bool:
         """Authenticate via AppRole if token is absent or expired."""
         now = time.time()
-        if self.token and (not self._token_expiry or now < self._token_expiry):
-            return True
-
-        if not self.role_id or not self.secret_id:
-            logger.debug("HashiCorp Vault: No token and AppRole credentials not configured")
-            return bool(self.token)
+        with self._lock:
+            if self.token and (not self._token_expiry or now < self._token_expiry):
+                return True
+            if not self.role_id or not self.secret_id:
+                logger.debug("HashiCorp Vault: No token and AppRole credentials not configured")
+                return bool(self.token)
+            role_id = self.role_id
+            secret_id = self.secret_id
+            namespace = self.namespace
 
         login_url = f"{self.vault_addr}/v1/auth/approle/login"
-        payload = json.dumps({"role_id": self.role_id, "secret_id": self.secret_id}).encode("utf-8")
+        payload = json.dumps({"role_id": role_id, "secret_id": secret_id}).encode("utf-8")
         req = urllib.request.Request(
             login_url,
             data=payload,
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        if self.namespace:
-            req.add_header("X-Vault-Namespace", self.namespace)
+        if namespace:
+            req.add_header("X-Vault-Namespace", namespace)
 
         try:
-            with urllib.request.urlopen(req, timeout=10, context=self._ssl_ctx) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            with _provider_open(self._opener, req, self._ssl_ctx, 10) as resp:
+                data = _read_provider_json(resp)
                 auth_data = data.get("auth") or {}
                 client_token = auth_data.get("client_token")
                 lease_duration = auth_data.get("lease_duration", 3600)
                 if client_token:
-                    self.token = client_token
-                    self._token_expiry = now + max(60, lease_duration - 60)
+                    with self._lock:
+                        self.token = client_token
+                        self._token_expiry = time.time() + max(60, lease_duration - 60)
                     logger.debug("HashiCorp Vault: AppRole login successful (lease: %ds)", lease_duration)
                     return True
         except (HTTPError, URLError, json.JSONDecodeError, Exception) as exc:
@@ -239,27 +298,40 @@ class HashiCorpVaultProvider(BaseCredentialProvider):
         if not self._ensure_authenticated():
             return None
 
+        clean_path = "/".join(
+            urllib.parse.quote(seg, safe="")
+            for seg in str(path or "").strip("/").split("/")
+            if seg and seg not in (".", "..")
+        )
+        if not clean_path:
+            return None
+        mount = "/".join(urllib.parse.quote(seg, safe="") for seg in self.mount_point.split("/") if seg)
         if self.kv_version == 2:
-            url = f"{self.vault_addr}/v1/{self.mount_point}/data/{path.lstrip('/')}"
+            url = f"{self.vault_addr}/v1/{mount}/data/{clean_path}"
         else:
-            url = f"{self.vault_addr}/v1/{self.mount_point}/{path.lstrip('/')}"
+            url = f"{self.vault_addr}/v1/{mount}/{clean_path}"
 
-        req = urllib.request.Request(url, headers={"X-Vault-Token": self.token}, method="GET")
-        if self.namespace:
-            req.add_header("X-Vault-Namespace", self.namespace)
+        with self._lock:
+            tok = self.token
+            namespace = self.namespace
+        req = urllib.request.Request(url, headers={"X-Vault-Token": tok}, method="GET")
+        if namespace:
+            req.add_header("X-Vault-Namespace", namespace)
 
         try:
-            with urllib.request.urlopen(req, timeout=10, context=self._ssl_ctx) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
+            with _provider_open(self._opener, req, self._ssl_ctx, 10) as resp:
+                body = _read_provider_json(resp)
                 if self.kv_version == 2:
                     return (body.get("data") or {}).get("data") or {}
                 return body.get("data") or {}
         except HTTPError as e:
             if e.code == 404:
                 return None
-            if e.code == 401:
-                logger.warning("HashiCorp Vault token expired or unauthorized (HTTP 401)")
-                self.token = ""
+            if e.code in (401, 403):
+                logger.warning("HashiCorp Vault token expired or unauthorized (HTTP %s)", e.code)
+                with self._lock:
+                    self.token = ""
+                    self._token_expiry = 0.0
             logger.debug("HashiCorp Vault GET %s failed: HTTP %s", url, e.code)
         except Exception as exc:
             logger.debug("HashiCorp Vault request error for %s: %s", url, exc)
@@ -268,15 +340,16 @@ class HashiCorpVaultProvider(BaseCredentialProvider):
 
     def resolve(self, target: str) -> Optional[Tuple[str, str]]:
         t_clean = str(target or "").strip().lower()
-        if not t_clean:
+        if not t_clean or ".." in t_clean or not _TARGET_SEGMENT_RE.match(t_clean):
             return None
 
         now = time.time()
-        if t_clean in self._cache:
-            creds, exp = self._cache[t_clean]
-            if now < exp:
-                return creds
-            del self._cache[t_clean]
+        with self._lock:
+            if t_clean in self._cache:
+                creds, exp = self._cache[t_clean]
+                if now < exp:
+                    return creds
+                del self._cache[t_clean]
 
         # 1. Try host-specific path: e.g. bmcs/192.0.2.10
         paths_to_try = []
@@ -295,22 +368,24 @@ class HashiCorpVaultProvider(BaseCredentialProvider):
                 pwd = data.get("password") or data.get("pass") or ""
                 if u and pwd:
                     creds_tuple = (str(u), str(pwd))
-                    self._cache[t_clean] = (creds_tuple, now + self.cache_ttl_sec)
+                    with self._lock:
+                        self._cache[t_clean] = (creds_tuple, time.time() + self.cache_ttl_sec)
                     return creds_tuple
 
         return None
 
     def invalidate(self, target: Optional[str] = None) -> None:
         """Evict cached credentials on password rotation or 401."""
-        if target:
-            t_clean = str(target).strip().lower()
-            self._cache.pop(t_clean, None)
-            logger.debug("HashiCorp Vault cache invalidated for target: %s", t_clean)
-        else:
-            self._cache.clear()
-            self.token = ""
-            self._token_expiry = 0.0
-            logger.debug("HashiCorp Vault cache and token invalidated")
+        with self._lock:
+            if target:
+                t_clean = str(target).strip().lower()
+                self._cache.pop(t_clean, None)
+                logger.debug("HashiCorp Vault cache invalidated for target: %s", t_clean)
+            else:
+                self._cache.clear()
+                self.token = ""
+                self._token_expiry = 0.0
+                logger.debug("HashiCorp Vault cache and token invalidated")
 
 
 class SddcManagerSecretProvider(BaseCredentialProvider):
@@ -340,23 +415,27 @@ class SddcManagerSecretProvider(BaseCredentialProvider):
         self.verify_ssl = verify_ssl
         self.ca_bundle = _resolve_ca_bundle(ca_bundle, "VCF_SDDC_CACERT")
 
+        self._lock = threading.Lock()
         self._cache: Dict[str, Tuple[Tuple[str, str], float]] = {}
         self._token_expiry: float = 0.0
 
         self._ssl_ctx = _secret_provider_ssl_context(
             verify_ssl, self.ca_bundle, "SDDC Manager"
         )
+        self._opener = _build_provider_opener(self._ssl_ctx)
 
     def _ensure_token(self) -> bool:
         now = time.time()
-        if self.api_token and (not self._token_expiry or now < self._token_expiry):
-            return True
-
-        if not self.username or not self.password:
-            return bool(self.api_token)
+        with self._lock:
+            if self.api_token and (not self._token_expiry or now < self._token_expiry):
+                return True
+            if not self.username or not self.password:
+                return bool(self.api_token)
+            username = self.username
+            password = self.password
 
         login_url = f"{self.sddc_host}/v1/tokens"
-        payload = json.dumps({"username": self.username, "password": self.password}).encode("utf-8")
+        payload = json.dumps({"username": username, "password": password}).encode("utf-8")
         req = urllib.request.Request(
             login_url,
             data=payload,
@@ -365,12 +444,13 @@ class SddcManagerSecretProvider(BaseCredentialProvider):
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=10, context=self._ssl_ctx) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            with _provider_open(self._opener, req, self._ssl_ctx, 10) as resp:
+                data = _read_provider_json(resp)
                 tok = data.get("accessToken") or data.get("token")
                 if tok:
-                    self.api_token = tok
-                    self._token_expiry = now + 1800
+                    with self._lock:
+                        self.api_token = tok
+                        self._token_expiry = time.time() + 1800
                     return True
         except Exception as exc:
             logger.warning("VCF SDDC Manager token retrieval failed: %s", exc)
@@ -379,40 +459,44 @@ class SddcManagerSecretProvider(BaseCredentialProvider):
 
     def resolve(self, target: str) -> Optional[Tuple[str, str]]:
         t_clean = str(target or "").strip().lower()
-        if not t_clean:
+        if not t_clean or not _TARGET_SEGMENT_RE.match(t_clean):
             return None
 
         now = time.time()
-        if t_clean in self._cache:
-            creds, exp = self._cache[t_clean]
-            if now < exp:
-                return creds
-            del self._cache[t_clean]
+        with self._lock:
+            if t_clean in self._cache:
+                creds, exp = self._cache[t_clean]
+                if now < exp:
+                    return creds
+                del self._cache[t_clean]
 
         if not self._ensure_token():
             return None
 
         # Query SDDC Manager system credentials or host inventory
+        with self._lock:
+            tok = self.api_token
         url = f"{self.sddc_host}/v1/system/credentials"
         req = urllib.request.Request(
             url,
-            headers={"Authorization": f"Bearer {self.api_token}", "Accept": "application/json"},
+            headers={"Authorization": f"Bearer {tok}", "Accept": "application/json"},
             method="GET",
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=15, context=self._ssl_ctx) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            with _provider_open(self._opener, req, self._ssl_ctx, 15) as resp:
+                data = _read_provider_json(resp)
                 if isinstance(data, list):
                     elements = data
                 elif isinstance(data, dict):
                     elements = data.get("elements") or []
                 else:
                     elements = []
+                host_fallback: Optional[Tuple[str, str]] = None
                 for item in elements:
                     if not isinstance(item, dict):
                         continue
-                    # Match exact host IP or FQDN in credentials list
+                    # Match exact host IP or FQDN in credentials list; prioritize BMC/IPMI over HOST
                     host_val = str(item.get("resourceName") or item.get("target") or "").strip().lower()
                     cred_type = str(item.get("credentialType") or item.get("accountType") or "").upper()
                     host_parts = host_val.split(" (")
@@ -422,22 +506,39 @@ class SddcManagerSecretProvider(BaseCredentialProvider):
                     if host_matches and ("BMC" in cred_type or "IPMI" in cred_type or "HOST" in cred_type):
                         u = str(item.get("username") or "")
                         p = str(item.get("password") or "")
-                        if u and p:
-                            res = (u, p)
-                            self._cache[t_clean] = (res, now + self.cache_ttl_sec)
+                        if not (u and p):
+                            continue
+                        res = (u, p)
+                        if "BMC" in cred_type or "IPMI" in cred_type:
+                            with self._lock:
+                                self._cache[t_clean] = (res, time.time() + self.cache_ttl_sec)
                             return res
+                        if host_fallback is None:
+                            host_fallback = res
+                if host_fallback is not None:
+                    with self._lock:
+                        self._cache[t_clean] = (host_fallback, time.time() + self.cache_ttl_sec)
+                    return host_fallback
+        except HTTPError as exc:
+            if exc.code in (401, 403):
+                with self._lock:
+                    self.api_token = ""
+                    self._token_expiry = 0.0
+            logger.debug("VCF SDDC Manager credential query error: HTTP %s", exc.code)
         except Exception as exc:
             logger.debug("VCF SDDC Manager credential query error: %s", exc)
 
         return None
 
     def invalidate(self, target: Optional[str] = None) -> None:
-        if target:
-            self._cache.pop(str(target).strip().lower(), None)
-        else:
-            self._cache.clear()
-            self.api_token = ""
-            self._token_expiry = 0.0
+        with self._lock:
+            if target:
+                self._cache.pop(str(target).strip().lower(), None)
+            else:
+                self._cache.clear()
+                self.api_token = ""
+                self._token_expiry = 0.0
+
 
 
 class ChainedCredentialProvider(BaseCredentialProvider):

@@ -7,6 +7,7 @@ from vcf_hci.bcg_links import BCGLinkGenerator
 from vcf_hci.constants import _lookup_gpu_specs
 from vcf_hci.hcl import lookup_unique_hcl_device
 from vcf_hci.obfuscation import _pii_span
+from vcf_hci.report.firmware_readiness import safe_bcg_url
 from vcf_hci.report.helpers import _h
 
 
@@ -100,10 +101,15 @@ def render_pcie_slot_section(pcie_slots: List[Dict[str, Any]], page_salt: str, j
 
             _pci_cell = f"<code style='font-size:.76rem;background:var(--pci-bg);color:var(--pci-color);padding:1px 4px;border-radius:3px;'>{_h(_pci_quad)}</code>" if _pci_quad else "<span style='color:var(--text-muted)'>—</span>"
 
+            _safe_bcg_link = safe_bcg_url(_bcg_link)
             _dev_cell = (
                 f"<strong>{_h(_dev_name)}</strong>"
                 + ("<br><small style='color:var(--text-muted)'>PN: " + _h(_dev_pn) + "</small>" if _dev_pn else "")
-                + f"<br><a href='{_bcg_link}' target='_blank' class='btn-link' style='font-size:.8rem'>BCG Exact ↗</a>"
+                + (
+                    f"<br><a href='{_h(_safe_bcg_link)}' target='_blank' rel='noopener noreferrer' "
+                    f"class='btn-link' style='font-size:.8rem'>BCG Exact ↗</a>"
+                    if _safe_bcg_link else ""
+                )
             )
             fn_count = _s.get("function_count") or len(_s.get("functions", []))
             if fn_count > 1:
@@ -249,12 +255,12 @@ def render_gpu_cards_and_section(
         _gpower_brake = _gpu.get("power_brake_status")
         _thermal_row = ""
         if _gtemp is not None:
-            _t_str = f"<b>{_gtemp} °C</b>"
+            _t_str = f"<b>{_h(str(_gtemp))} °C</b>"
             _t_details = []
             if _gmax_temp is not None:
-                _t_details.append(f"Max: {_gmax_temp} °C")
+                _t_details.append(f"Max: {_h(str(_gmax_temp))} °C")
             if _gslowdown_temp is not None:
-                _t_details.append(f"Slowdown: {_gslowdown_temp} °C")
+                _t_details.append(f"Slowdown: {_h(str(_gslowdown_temp))} °C")
             if _t_details:
                 _t_str += f" <small style='color:var(--text-muted)'>({', '.join(_t_details)})</small>"
             _thermal_row = f"<tr><th>Thermal Telemetry</th><td>{_t_str}</td></tr>"
@@ -270,8 +276,8 @@ def render_gpu_cards_and_section(
 
         _spec_rows = (
             f"<tr><th style='width:38%'>Manufacturer</th><td>{_h(_gmfr)}</td></tr>"
-            + (f"<tr><th>Part Number</th><td>{_pii_span('PN', _gpn, page_salt)}</td></tr>" if _gpn else "")
-            + (f"<tr><th>Serial Number</th><td>{_pii_span('SN', _gsn, page_salt)}</td></tr>" if _gsn else "")
+            + (f"<tr><th>Part Number</th><td>{_pii_span(page_salt, _gpn, 'PN')}</td></tr>" if _gpn else "")
+            + (f"<tr><th>Serial Number</th><td>{_pii_span(page_salt, _gsn, 'SN')}</td></tr>" if _gsn else "")
             + (f"<tr><th>Slot / Bus</th><td>{_slot_str} {_gbadge if _gbadge else ''}</td></tr>" if _slot_str else "")
             + (f"<tr><th>PCI ID</th><td><code style='font-size:.78rem;background:var(--pci-bg);color:var(--pci-color);padding:1px 4px;border-radius:3px;'>{_h(_gpci_quad)}</code></td></tr>" if _gpci_quad else "")
             + f"<tr><th>VRAM</th><td>{_vram_str}</td></tr>"
@@ -321,9 +327,12 @@ def render_gpu_cards_and_section(
             f"<div style='display:flex;justify-content:space-between;align-items:flex-start;"
             f"flex-wrap:wrap;gap:.5rem;margin-bottom:.75rem'>"
             f"<h3 style='margin:0;font-size:1rem;color:var(--h-color,var(--text))'>{_h(_gname)}</h3>"
-            f"<a href='{_bcg_gpu}' target='_blank' class='btn-link' style='font-size:.82rem'>"
-            f"BCG Search ↗</a>"
-            f"</div>"
+            + (
+                f"<a href='{_h(safe_bcg_url(_bcg_gpu))}' target='_blank' rel='noopener noreferrer' "
+                f"class='btn-link' style='font-size:.82rem'>BCG Search ↗</a>"
+                if safe_bcg_url(_bcg_gpu) else ""
+            )
+            + f"</div>"
             f"<table style='font-size:.85rem;width:100%;border-collapse:collapse'>"
             f"<tbody>{_spec_rows}</tbody></table>"
             f"{_vgpu_html}{_pais_html}{_vdi_html}"

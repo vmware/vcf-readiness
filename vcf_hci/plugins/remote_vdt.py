@@ -410,10 +410,12 @@ class _Connection:
             raise VdtRemoteError(executor._redact(str(exc), self.sensitive)) from None
         # Each operation is bounded and independently authenticated. Do not leave
         # an OpenSSH multiplexing master alive with authentication state.
-        index = argv.index('ControlMaster=auto')
-        argv[index] = 'ControlMaster=no'
-        argv[argv.index('ControlPersist=60')] = 'ControlPersist=no'
-        argv[1:1] = ['-o', 'ConnectTimeout=15', '-o', 'ConnectionAttempts=1', '-o', 'NumberOfPasswordPrompts=1', '-o', 'HostKeyAlias=' + str(self.target['host'])]
+        for idx, val in enumerate(argv):
+            if val == 'ControlMaster=auto':
+                argv[idx] = 'ControlMaster=no'
+            elif val.startswith('ControlPersist='):
+                argv[idx] = 'ControlPersist=no'
+        argv[1:1] = ['-o', 'ConnectTimeout=15', '-o', 'ConnectionAttempts=1', '-o', 'NumberOfPasswordPrompts=1']
         if self.target.get('auth_type') == 'password':
             argv[1:1] = ['-o', 'PreferredAuthentications=password,keyboard-interactive']
         try:

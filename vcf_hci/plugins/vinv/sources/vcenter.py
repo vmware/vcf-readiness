@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit
 
+from vcf_hci.logging_utils import is_cloud_metadata_target
 from vcf_hci.plugins.mtat import vendor
 from vcf_hci.plugins.mtat.tls import PinnedContext
 from vcf_hci.plugins.vinv import limits
@@ -137,6 +138,8 @@ class VinvVcenterAdapter:
         if self.enabled is False or not request.acknowledged:
             raise PermissionError("Experimental enablement and per-run acknowledgement are required")
         host, port = connection_target(request.endpoint)
+        if is_cloud_metadata_target(host):
+            raise VinvRejected("endpoint_metadata_blocked", "input")
         try:
             pinned = PinnedContext(request.certificate_pin) if request.certificate_pin else None
         except ValueError:

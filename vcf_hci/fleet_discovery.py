@@ -357,10 +357,10 @@ def discover_and_prioritize_fleet(
             for fb in ("default", "*", "__default__"):
                 if fb in creds and isinstance(creds[fb], (tuple, list)) and len(creds[fb]) >= 2:
                     return str(creds[fb][0]), str(creds[fb][1])
-            return ("root", "calvin")
+            return ("", "")
         elif isinstance(creds, (tuple, list)) and len(creds) >= 2:
             return str(creds[0]), str(creds[1])
-        return ("root", "calvin")
+        return ("", "")
 
     probe_results: Dict[str, Dict[str, Any]] = {}
     completed_count = 0
@@ -373,6 +373,19 @@ def discover_and_prioritize_fleet(
         futures = {}
         for ip in target_ips:
             user, pwd = _get_creds(ip)
+            if not user and not pwd:
+                probe_results[ip] = {
+                    "ip": ip,
+                    "reachable": False,
+                    "auth_failed": False,
+                    "timed_out": False,
+                    "weight": WEIGHT_INACTIVE,
+                    "priority": PRIORITY_MAP[WEIGHT_INACTIVE],
+                    "estimated_duration_sec": 0.0,
+                    "error": "Skipped discovery probe: no credentials mapped for target",
+                }
+                completed_count += 1
+                continue
             hist = historical_map.get(ip)
             fut = executor.submit(
                 probe_host_prequalification,

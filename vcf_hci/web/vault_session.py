@@ -14,10 +14,12 @@ Web UI.  OFF unless the user explicitly creates / unlocks a vault from the UI.
 import os
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional, TypeVar
 
 from vcf_hci.vault import DEFAULT_VAULT_PATH, CredentialVault
 from vcf_hci.vault.crypto import cipher_display_name, get_default_cipher, is_aes_available
+
+_T = TypeVar("_T")
 
 
 def _default_idle_lock_seconds() -> int:
@@ -47,6 +49,15 @@ def vault_path() -> str:
     return DEFAULT_VAULT_PATH
 
 
+def _clear_runtime_caches() -> None:
+    """Clear process-global short-lived API token caches when vault locks or expires."""
+    try:
+        from vcf_hci.servicetag.dell_api import DellTechDirectClient
+        DellTechDirectClient.clear_token_cache()
+    except Exception:
+        pass
+
+
 def _expire_if_idle_locked() -> None:
     global _vault
     if IDLE_LOCK_SECONDS > 0 and _vault is not None and (time.time() - _last_used) > IDLE_LOCK_SECONDS:
@@ -54,6 +65,7 @@ def _expire_if_idle_locked() -> None:
             _vault.lock()
         finally:
             _vault = None
+            _clear_runtime_caches()
 
 
 def status() -> Dict[str, Any]:
@@ -111,11 +123,12 @@ def unlock(passphrase: str) -> CredentialVault:
 def lock() -> None:
     global _vault
     with _lock:
-        if _vault is not None:
-            try:
+        try:
+            if _vault is not None:
                 _vault.lock()
-            finally:
-                _vault = None
+        finally:
+            _vault = None
+            _clear_runtime_caches()
 
 
 def get() -> Optional[CredentialVault]:
@@ -126,6 +139,17 @@ def get() -> Optional[CredentialVault]:
         if _vault is not None:
             _last_used = time.time()
         return _vault
+
+
+def with_vault(fn: Callable[[CredentialVault], _T]) -> Optional[_T]:
+    """Execute ``fn(vault)`` while holding the vault lock, or return ``None`` when locked."""
+    global _last_used
+    with _lock:
+        _expire_if_idle_locked()
+        if _vault is None:
+            return None
+        _last_used = time.time()
+        return fn(_vault)
 
 
 def service_action(action: str, data: Optional[Dict[str, Any]] = None) -> Any:

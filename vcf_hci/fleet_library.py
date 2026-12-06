@@ -106,7 +106,18 @@ def read_scan_manifest(scan_path: str) -> Optional[Dict[str, Any]]:
             with zipfile.ZipFile(scan_path, "r") as zf:
                 for name in zf.namelist():
                     if os.path.basename(name) == "MANIFEST.json":
-                        raw = zf.read(name).decode("utf-8")
+                        chunks: List[bytes] = []
+                        total = 0
+                        with zf.open(name, "r") as stream:
+                            while True:
+                                chunk = stream.read(65_536)
+                                if not chunk:
+                                    break
+                                total += len(chunk)
+                                if total > 8 * 1024 * 1024:
+                                    raise OSError("MANIFEST.json exceeds 8 MiB limit")
+                                chunks.append(chunk)
+                        raw = b"".join(chunks).decode("utf-8")
                         data = json.loads(raw)
                         if isinstance(data, dict):
                             return data

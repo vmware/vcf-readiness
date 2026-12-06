@@ -79,26 +79,16 @@ def _build_excel_sheets(
     if obfuscated:
         _salt = os.urandom(16).hex()
         if all_results:
-            import re
-
             from vcf_hci.obfuscation import obfuscate_host_data
-            _needs_obf = any(
-                not r.get("obfuscated") and not re.match(r"^Host-\d+$", str((r.get("system") or {}).get("hostname", "")))
-                for r in all_results
-            )
+            _needs_obf = any(not r.get("obfuscated") for r in all_results)
             if _needs_obf:
                 all_results = [
-                    obfuscate_host_data(r, f"Host-{i+1}", _salt) if (not r.get("obfuscated") and not re.match(r"^Host-\d+$", str((r.get("system") or {}).get("hostname", "")))) else r
+                    obfuscate_host_data(r, f"Host-{i+1}", _salt) if not r.get("obfuscated") else r
                     for i, r in enumerate(all_results)
                 ]
         if failed_hosts:
-            import re
-
             from vcf_hci.obfuscation import obfuscate_failed_hosts
-            _needs_fh_obf = any(
-                not re.match(r"^Host-\d+$", str(fh.get("hostname", "")))
-                for fh in failed_hosts
-            )
+            _needs_fh_obf = any(not fh.get("obfuscated") for fh in failed_hosts)
             if _needs_fh_obf:
                 failed_hosts = obfuscate_failed_hosts(failed_hosts, salt=_salt, start_idx=len(all_results) + 1)
 
@@ -496,8 +486,9 @@ def build_inventory_xlsx_bytes(
 def build_obfuscated_inventory_zip(
     all_results: list,
     failed_hosts: Optional[list] = None,
+    include_key: bool = True,
 ) -> bytes:
-    """Return in-memory ZIP bytes with obfuscated .xlsx + private obfuscation_key.json."""
+    """Return in-memory ZIP bytes with obfuscated .xlsx and optional private obfuscation_key.json."""
     from vcf_hci.obfuscation import obfuscate_failed_hosts, obfuscate_fleet_with_key
     salt = os.urandom(16).hex()
     obf_results, key = obfuscate_fleet_with_key(all_results, salt=salt)
@@ -508,15 +499,22 @@ def build_obfuscated_inventory_zip(
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("inventory_obfuscated.xlsx", xlsx)
-        zf.writestr(
-            "obfuscation_key.json",
-            json.dumps(key.to_dict(), indent=2, default=str),
-        )
-        zf.writestr(
-            "README.txt",
-            "Review inventory_obfuscated.xlsx before sharing.\n"
-            "obfuscation_key.json contains real customer identifiers — KEEP PRIVATE.\n",
-        )
+        if include_key:
+            zf.writestr(
+                "obfuscation_key.json",
+                json.dumps(key.to_dict(), indent=2, default=str),
+            )
+            zf.writestr(
+                "README.txt",
+                "inventory_obfuscated.xlsx contains obfuscated inventory.\n"
+                "obfuscation_key.json contains real customer identifiers — KEEP PRIVATE.\n",
+            )
+        else:
+            zf.writestr(
+                "README.txt",
+                "inventory_obfuscated.xlsx contains obfuscated inventory.\n"
+                "Re-export with ?include_key=1 only if you intentionally need the private mapping key.\n",
+            )
     return buf.getvalue()
 
 

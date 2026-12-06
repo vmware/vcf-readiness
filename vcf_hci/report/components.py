@@ -24,6 +24,7 @@ from vcf_hci.hcl import evaluate_drive_hcl_tier, lookup_unique_hcl_device
 from vcf_hci.network_partitioning import is_pure_fc_adapter
 from vcf_hci.obfuscation import _pii_span
 from vcf_hci.report.drive_alerts import drive_aging_wear_reasons
+from vcf_hci.report.firmware_readiness import safe_bcg_url
 from vcf_hci.report.formatting import compact_storage_tier_labels
 from vcf_hci.report.helpers import _h, badge  # noqa: F401
 from vcf_hci.report.switch_topology import classify_switch
@@ -307,7 +308,7 @@ def _render_nic_row(nic, hcl_data=None, page_salt=""):
         if pci_eval.get("recommended_firmware") and pci_eval.get("fw_badge"):
             pci_verdict_html += f"<br>{pci_eval['fw_badge']}"
         if pci_eval.get("action_required"):
-            pci_verdict_html += f"<br><small style='color:var(--warning-text, #ca8a04);font-size:.75rem;'>⚠️ {pci_eval['action_required']}</small>"
+            pci_verdict_html += f"<br><small style='color:var(--warning-text, #ca8a04);font-size:.75rem;'>⚠️ {_h(pci_eval['action_required'])}</small>"
         if pci_eval.get("vcglink"):
             bcg_vsan_nic = pci_eval["vcglink"]
         elif pci_eval.get("product_id"):
@@ -422,12 +423,14 @@ def _render_nic_row(nic, hcl_data=None, page_salt=""):
 
     cna_links = ""
     if nic.get("is_cna"):
-        if nic.get("cna_eth_bcg_url"):
+        eth_url = safe_bcg_url(nic.get("cna_eth_bcg_url"))
+        if eth_url:
             drv = nic.get("cna_eth_driver", "NIC")
-            cna_links += f"<br><a href='{nic['cna_eth_bcg_url']}' target='_blank' class='btn-link' style='font-size:.78rem'>BCG Eth ({_h(drv)}) ↗</a>"
-        if nic.get("cna_fc_bcg_url"):
+            cna_links += f"<br><a href='{_h(eth_url)}' target='_blank' rel='noopener noreferrer' class='btn-link' style='font-size:.78rem'>BCG Eth ({_h(drv)}) ↗</a>"
+        fc_url = safe_bcg_url(nic.get("cna_fc_bcg_url"))
+        if fc_url:
             drv = nic.get("cna_fc_driver", "HBA")
-            cna_links += f"<br><a href='{nic['cna_fc_bcg_url']}' target='_blank' class='btn-link' style='font-size:.78rem'>BCG FC ({_h(drv)}) ↗</a>"
+            cna_links += f"<br><a href='{_h(fc_url)}' target='_blank' rel='noopener noreferrer' class='btn-link' style='font-size:.78rem'>BCG FC ({_h(drv)}) ↗</a>"
 
     mfr = str(nic.get("manufacturer") or "").strip()
     if not mfr or mfr.lower() in ("unknown", "n/a", "none", "", "null"):
@@ -445,16 +448,24 @@ def _render_nic_row(nic, hcl_data=None, page_salt=""):
     else:
         display_name = clean_oem_adapter_title(display_name, host_mfg=mfr, adapter_mfg=mfr, part_number=pn_val)
 
+    safe_nic = safe_bcg_url(bcg_nic)
+    safe_vsan_nic = safe_bcg_url(bcg_vsan_nic)
+    nic_cell = (
+        f"<a href='{_h(safe_nic)}' target='_blank' rel='noopener noreferrer' class='btn-link'>BCG IO ↗</a>"
+        if safe_nic else "<span style='color:var(--text-muted)'>—</span>"
+    )
+    if safe_vsan_nic:
+        nic_cell += (
+            f"<br><a href='{_h(safe_vsan_nic)}' target='_blank' rel='noopener noreferrer' class='btn-link'"
+            f" style='font-size:.78rem;' title='vSAN RDMA HCL — match indicates RDMA/RoCE qualification'>vSAN RDMA ↗</a>"
+        )
     return (
         f"<tr><td><strong>{_h(display_name)}</strong>{pci_badge}{pci_verdict_html}<br>"
         f"<small style='color:var(--text-muted)'>PN: {_h(nic.get('part_number', 'N/A'))}</small></td>"
         f"<td>{_h(mfr)}</td>"
         f"<td>{fw_cell}</td>"
         f"<td>{ports_html}</td>"
-        f"<td><a href='{bcg_nic}' target='_blank' class='btn-link'>BCG IO ↗</a>"
-        f"<br><a href='{bcg_vsan_nic}' target='_blank' class='btn-link'"
-        f" style='font-size:.78rem;' title='vSAN RDMA HCL — match indicates RDMA/RoCE qualification'>vSAN RDMA ↗</a>"
-        f"{cna_links}</td></tr>"
+        f"<td>{nic_cell}{cna_links}</td></tr>"
     )
 
 def _is_nvme_d(d):
@@ -1071,7 +1082,7 @@ def _render_ctrl_drives(ctrl, json_hcl=None, csv_db=None):
             f"<td title='{_h(drive.get('capacity_data_quality_note', ''))}'><b>{drive_capacity_tib_display(drive)}</b></td>"
             f"<td>{_fw_cell}</td>"
             f"<td>{end_badge}</td><td>{_health_cell}</td><td>{vsan_badge}</td>"
-            f"<td><a href='{bcg_ssd}' target='_blank' class='btn-link'>BCG ↗</a></td></tr>"
+            f"<td>{(f'<a href={chr(39)}{_h(safe_bcg_url(bcg_ssd))}{chr(39)} target={chr(39)}_blank{chr(39)} rel={chr(39)}noopener noreferrer{chr(39)} class={chr(39)}btn-link{chr(39)}>BCG ↗</a>') if safe_bcg_url(bcg_ssd) else ''}</td></tr>"
         )
     return rows or '<tr><td colspan="9">No drives found.</td></tr>'
 
@@ -1160,10 +1171,12 @@ def _ctrl_meta_html(ctrl: dict, hcl_data: Optional[dict] = None) -> str:
         bcg_vsan_url = ""
         bcg_io_url   = ""
 
-    if bcg_vsan_url:
-        parts.append(f"<a href='{bcg_vsan_url}' target='_blank' class='btn-link' style='font-size:.8rem'>vSAN HBA BCG ↗</a>")
-    if bcg_io_url:
-        parts.append(f"<a href='{bcg_io_url}' target='_blank' class='btn-link' style='font-size:.78rem;'>I/O BCG ↗</a>")
+    safe_vsan_url = safe_bcg_url(bcg_vsan_url)
+    safe_io_url = safe_bcg_url(bcg_io_url)
+    if safe_vsan_url:
+        parts.append(f"<a href='{_h(safe_vsan_url)}' target='_blank' rel='noopener noreferrer' class='btn-link' style='font-size:.8rem'>vSAN HBA BCG ↗</a>")
+    if safe_io_url:
+        parts.append(f"<a href='{_h(safe_io_url)}' target='_blank' rel='noopener noreferrer' class='btn-link' style='font-size:.78rem;'>I/O BCG ↗</a>")
 
     if not parts:
         return volume_details

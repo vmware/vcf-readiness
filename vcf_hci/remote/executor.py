@@ -17,6 +17,7 @@ import select
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -38,6 +39,8 @@ from vcf_hci.remote.guardrails import (
     tailer_python_source,
 )
 from vcf_hci.remote.ssh_policy import required_hybrid_ssh
+from vcf_hci.vault.jump_hosts import JUMP_HOST_RE, JUMP_USER_RE, validate_ssh_host_key
+from vcf_hci.vault.store import VaultError, _harden_file
 
 __all__ = [
     "ActiveScanError",
@@ -125,9 +128,21 @@ _CONNECTION_LOST_PATTERNS = (
 )
 
 
+_AUTH_OR_HOSTKEY_ERRORS = (
+    "permission denied",
+    "authentication failed",
+    "too many authentication failures",
+    "host key verification failed",
+    "remote host identification has changed",
+    "offending",
+)
+
+
 def is_ssh_connection_lost(code: int, detail: str) -> bool:
     """Return True if the SSH process failure indicates a network/VPN disconnection."""
     lower = (detail or "").lower()
+    if any(err in lower for err in _AUTH_OR_HOSTKEY_ERRORS):
+        return False
     return code == 255 or any(p in lower for p in _CONNECTION_LOST_PATTERNS)
 
 
@@ -177,18 +192,38 @@ def _write_private(directory: str, name: str, data: str, mode: int) -> str:
         os.write(fd, data.encode("utf-8"))
     finally:
         os.close(fd)
-    os.chmod(path, mode)
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+    if sys.platform == "win32":
+        _harden_file(path)
     return path
+
+
+def _ssh_exe() -> str:
+    if sys.platform == "win32":
+        sys_root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR") or r"C:\Windows"
+        cand = os.path.join(sys_root, "System32", "OpenSSH", "ssh.exe")
+        if os.path.isfile(cand):
+            return cand
+    return shutil.which("ssh") or "ssh"
 
 
 def _ensure_known_hosts(jump: Dict[str, Any], runtime_dir: str) -> Optional[str]:
     """If jump has a pinned host_key, write an isolated 0600 known_hosts file."""
-    host_key = str(jump.get("host_key") or "").strip()
-    if not host_key:
+    raw_host_key = str(jump.get("host_key") or "").strip()
+    if not raw_host_key:
         return None
+    try:
+        host_key = validate_ssh_host_key(raw_host_key)
+    except VaultError as exc:
+        raise RemoteExecError(str(exc)) from None
     if not runtime_dir or not os.path.isdir(runtime_dir):
         return None
     host = str(jump.get("host") or "").strip()
+    if not host or not JUMP_HOST_RE.match(host):
+        raise RemoteExecError("jump host address contains invalid characters")
     try:
         port = int(jump.get("port") or 22)
     except (TypeError, ValueError):
@@ -200,6 +235,33 @@ def _ensure_known_hosts(jump: Dict[str, Any], runtime_dir: str) -> Optional[str]
     return kh_path
 
 
+def _close_control_master(jump: Dict[str, Any], control_path: str, ssh_run: SshRun) -> None:
+    """Best-effort shutdown of any OpenSSH ControlPersist master socket."""
+    if not control_path or not os.path.exists(control_path):
+        return
+    host = str(jump.get("host") or "").strip()
+    user = str(jump.get("username") or "").strip()
+    if not host or not user or not JUMP_HOST_RE.match(host) or not JUMP_USER_RE.match(user):
+        return
+    try:
+        port = int(jump.get("port") or 22)
+    except (TypeError, ValueError):
+        port = 22
+    argv = [
+        _ssh_exe(),
+        "-F", os.devnull,
+        "-o", "ControlPath=%s" % control_path,
+        "-O", "exit",
+        "-p", str(port),
+        "--",
+        "%s@%s" % (user, host),
+    ]
+    try:
+        ssh_run(argv, stdin=None, env=None, timeout=5)
+    except Exception:
+        pass
+
+
 def build_ssh_argv(jump: Dict[str, Any], control_path: str, remote_command: str,
                    identity_file: Optional[str] = None, batch_mode: bool = True,
                    known_hosts_file: Optional[str] = None) -> List[str]:
@@ -208,10 +270,10 @@ def build_ssh_argv(jump: Dict[str, Any], control_path: str, remote_command: str,
     Password auth omits BatchMode so OpenSSH will call SSH_ASKPASS. The password
     stays in the child environment, not in argv.
     """
-    host = str(jump.get("host") or "")
-    user = str(jump.get("username") or "")
-    if not host or not user or any(ch.isspace() for ch in host + user):
-        raise RemoteExecError("jump host and username are required")
+    host = str(jump.get("host") or "").strip()
+    user = str(jump.get("username") or "").strip()
+    if not host or not user or not JUMP_HOST_RE.match(host) or not JUMP_USER_RE.match(user):
+        raise RemoteExecError("jump host and username contain invalid characters or are empty")
     try:
         port = int(jump.get("port") or 22)
     except (TypeError, ValueError):
@@ -242,14 +304,20 @@ def build_ssh_argv(jump: Dict[str, Any], control_path: str, remote_command: str,
                 pass
         known_hosts_file = _ensure_known_hosts(jump, runtime_dir)
 
-    argv = [hybrid_ssh[0] if hybrid_ssh else "ssh", "-T"]
+    argv = [hybrid_ssh[0] if hybrid_ssh else _ssh_exe(), "-T", "-F", os.devnull]
     if batch_mode:
         argv.extend(["-o", "BatchMode=yes"])
 
     argv.extend([
         "-o", "StrictHostKeyChecking=yes",
-        "-o", "UserKnownHostsFile=%s" % (known_hosts_file or "/dev/null"),
-        "-o", "GlobalKnownHostsFile=/dev/null",
+        "-o", "UserKnownHostsFile=%s" % (known_hosts_file or os.devnull),
+        "-o", "GlobalKnownHostsFile=%s" % os.devnull,
+        "-o", "HostKeyAlias=%s" % host,
+        "-o", "ClearAllForwardings=yes",
+        "-o", "ForwardAgent=no",
+        "-o", "PermitLocalCommand=no",
+        "-o", "ProxyCommand=none",
+        "-o", "ProxyJump=none",
     ])
 
     argv.extend([
@@ -261,8 +329,10 @@ def build_ssh_argv(jump: Dict[str, Any], control_path: str, remote_command: str,
             "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no",
             "-o", "VerifyHostKeyDNS=no", "-o", "KnownHostsCommand=none", "-o", "UpdateHostKeys=no",
         ])
-    else:
+    elif batch_mode:
         argv.extend(["-o", "ControlMaster=auto", "-o", "ControlPersist=60", "-o", "ControlPath=%s" % control_path])
+    else:
+        argv.extend(["-o", "ControlMaster=no", "-o", "ControlPersist=no"])
     argv.extend([
         "-o", "ServerAliveInterval=15",
         "-o", "ServerAliveCountMax=4",
@@ -270,7 +340,7 @@ def build_ssh_argv(jump: Dict[str, Any], control_path: str, remote_command: str,
     ])
     if identity_file:
         argv.extend(["-i", identity_file, "-o", "IdentitiesOnly=yes"])
-    argv.extend(["-o", "HostName=%s" % dial])
+    argv.extend(["-o", "HostName=%s" % dial, "--"])
     argv.append("%s@%s" % (user, host))
     argv.append(remote_command)
     return argv
@@ -451,6 +521,7 @@ def preflight_jump(
     runtime = tempfile.mkdtemp(prefix="vcfrssh")
     os.chmod(runtime, 0o700)
     secrets: List[str] = []
+    control: Optional[str] = None
     try:
         identity, _askpass, extra_env = _prepare_identity(jump, runtime)
         if extra_env.get("VCFR_SSH_PASS"):
@@ -501,6 +572,8 @@ def preflight_jump(
             "active_scans": active_scans,
         }
     finally:
+        if control:
+            _close_control_master(jump, control, runner)
         shutil.rmtree(runtime, ignore_errors=True)
 
 
@@ -515,6 +588,7 @@ def inspect_jump_scans(
     runtime = tempfile.mkdtemp(prefix="vcfrssh")
     os.chmod(runtime, 0o700)
     secrets: List[str] = []
+    control: Optional[str] = None
     try:
         identity, _askpass, extra_env = _prepare_identity(jump, runtime)
         if extra_env.get("VCFR_SSH_PASS"):
@@ -535,6 +609,8 @@ def inspect_jump_scans(
             pass
         return []
     finally:
+        if control:
+            _close_control_master(jump, control, runner)
         shutil.rmtree(runtime, ignore_errors=True)
 
 
@@ -550,6 +626,7 @@ def kill_remote_scan(
     runtime = tempfile.mkdtemp(prefix="vcfrssh")
     os.chmod(runtime, 0o700)
     secrets: List[str] = []
+    control: Optional[str] = None
     try:
         identity, _askpass, extra_env = _prepare_identity(jump, runtime)
         if extra_env.get("VCFR_SSH_PASS"):
@@ -579,6 +656,8 @@ def kill_remote_scan(
             pass
         return {"ok": True, "output": out_text}
     finally:
+        if control:
+            _close_control_master(jump, control, runner)
         shutil.rmtree(runtime, ignore_errors=True)
 
 
@@ -968,8 +1047,8 @@ def _build_rsync_ssh_cmd(
         jump, control_path, "", identity_file=identity,
         batch_mode="VCFR_SSH_PASS" not in extra_env,
     )
-    # Exclude remote host (second to last) and empty command (last)
-    ssh_flags = argv[:-2]
+    # Exclude optional trailing "--", remote host, and empty command
+    ssh_flags = argv[:-3] if len(argv) >= 3 and argv[-3] == "--" else argv[:-2]
     return " ".join(shlex.quote(arg) for arg in ssh_flags)
 
 
@@ -985,17 +1064,25 @@ def _rsync_pull(
 ) -> Tuple[bool, str]:
     host = str(jump.get("host") or "")
     user = str(jump.get("username") or "")
+    if not host or not user or not JUMP_HOST_RE.match(host) or not JUMP_USER_RE.match(user):
+        return False, "invalid jump host or username"
     ssh_cmd = _build_rsync_ssh_cmd(jump, control_path, identity, extra_env)
     remote_src = f"{user}@{host}:{remote_dir}/out/"
 
     cmd = [
         "rsync",
-        "-avz",
+        "-rtz",
         "--no-links",
+        "--no-perms",
+        "--no-owner",
+        "--no-group",
         "--no-devices",
         "--no-specials",
+        "--chmod=F600,D700",
+        "--max-size=100m",
         "--partial",
         "-e", ssh_cmd,
+        "--",
         remote_src,
         f"{local_outdir}/",
     ]
@@ -1131,6 +1218,7 @@ def run_remote_scan(
     cleaned = False
     scan_start_time = time.time()
     prior_subdirs = set(os.listdir(local_outdir)) if os.path.isdir(local_outdir) else set()
+    control: Optional[str] = None
     try:
         identity, _askpass, extra_env = _prepare_identity(jump, runtime)
         if extra_env.get("VCFR_SSH_PASS"):
@@ -1307,6 +1395,8 @@ def run_remote_scan(
             "marker": MARKER_TOKEN,
         }
     finally:
+        if control:
+            _close_control_master(jump, control, runner)
         shutil.rmtree(runtime, ignore_errors=True)
 
 
@@ -1481,6 +1571,7 @@ def resume_remote_scan(
     cleaned = False
     resume_start_time = time.time()
     prior_subdirs = set(os.listdir(local_outdir)) if os.path.isdir(local_outdir) else set()
+    control: Optional[str] = None
     try:
         identity, _askpass, extra_env = _prepare_identity(jump, runtime)
         if extra_env.get("VCFR_SSH_PASS"):
@@ -1547,4 +1638,6 @@ def resume_remote_scan(
             "marker": MARKER_TOKEN,
         }
     finally:
+        if control:
+            _close_control_master(jump, control, runner)
         shutil.rmtree(runtime, ignore_errors=True)

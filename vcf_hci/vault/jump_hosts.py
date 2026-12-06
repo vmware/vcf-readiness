@@ -12,11 +12,21 @@ import hashlib
 import io
 import ipaddress
 import re
+import struct
 from typing import Any, Dict, List, Optional, Tuple
 
 from vcf_hci.vault.store import VaultError
 
 JUMP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+JUMP_HOST_RE = re.compile(r"^(?:[A-Za-z0-9][A-Za-z0-9_.:-]{0,252}|\[[0-9A-Fa-f:.]+\])$")
+JUMP_USER_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+_ALLOWED_SSH_KEY_TYPES = (
+    "ssh-ed25519",
+    "ssh-rsa",
+    "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521",
+)
 _TRUE = {"1", "true", "yes", "y"}
 _FALSE = {"0", "false", "no", "n", ""}
 
@@ -34,7 +44,37 @@ __all__ = [
     "normalize_jump_host",
     "parse_jump_hosts_csv",
     "public_jump_host",
+    "validate_ssh_host_key",
 ]
+
+
+def validate_ssh_host_key(host_key: str) -> str:
+    """Validate that host_key is a single-line OpenSSH public key without directives or newlines."""
+    if not isinstance(host_key, str):
+        raise VaultError("host_key must be a string")
+    cleaned = host_key.strip()
+    if not cleaned or len(cleaned) > 16384 or "\n" in host_key or "\r" in host_key:
+        raise VaultError("host_key must be a single-line OpenSSH public key")
+    fields = cleaned.split()
+    if len(fields) < 2 or fields[0] not in _ALLOWED_SSH_KEY_TYPES:
+        raise VaultError("host_key must start with a supported OpenSSH key type")
+    key_type, key_b64 = fields[0], fields[1]
+    try:
+        raw = base64.b64decode(key_b64, validate=True)
+        wire_fields = []
+        offset = 0
+        while offset < len(raw):
+            length = struct.unpack(">I", raw[offset:offset + 4])[0]
+            offset += 4
+            if length > 16384 or offset + length > len(raw):
+                raise ValueError
+            wire_fields.append(raw[offset:offset + length])
+            offset += length
+        if not wire_fields or wire_fields[0].decode("ascii") != key_type:
+            raise ValueError
+    except (ValueError, UnicodeError, struct.error):
+        raise VaultError("invalid OpenSSH host_key encoding") from None
+    return f"{key_type} {key_b64}"
 
 
 def compute_ssh_fingerprint(host_key: str) -> Tuple[str, str]:
@@ -115,8 +155,8 @@ def normalize_jump_host(raw: Dict[str, Any]) -> Dict[str, Any]:
     if not JUMP_ID_RE.match(jump_id):
         raise VaultError("jump host id must be 1-64 letters, digits, '.', '_' or '-'")
     host = str(raw.get("host") or "").strip()
-    if not host or any(ch.isspace() for ch in host) or "/" in host:
-        raise VaultError("jump host address is required")
+    if not host or not JUMP_HOST_RE.match(host):
+        raise VaultError("jump host address contains invalid characters")
     try:
         port = int(raw.get("port") if raw.get("port") not in (None, "") else 22)
     except (TypeError, ValueError):
@@ -124,8 +164,8 @@ def normalize_jump_host(raw: Dict[str, Any]) -> Dict[str, Any]:
     if port < 1 or port > 65535:
         raise VaultError("jump host port must be 1-65535")
     username = str(raw.get("username") or raw.get("user") or "").strip()
-    if not username:
-        raise VaultError("jump host username is required")
+    if not username or not JUMP_USER_RE.match(username):
+        raise VaultError("jump host username must be 1-64 safe characters without leading '-'")
     auth_type = str(raw.get("auth_type") or "key").strip().lower()
     if auth_type not in ("key", "password"):
         raise VaultError("auth_type must be 'key' or 'password'")
@@ -149,6 +189,8 @@ def normalize_jump_host(raw: Dict[str, Any]) -> Dict[str, Any]:
         raise VaultError("tags must be a list")
     note = str(raw.get("note") or "")[:200]
     host_key = str(raw.get("host_key") or "").strip()
+    if host_key:
+        host_key = validate_ssh_host_key(host_key)
     host_key_fingerprint = str(raw.get("host_key_fingerprint") or "").strip()
     host_key_type = str(raw.get("host_key_type") or "").strip()
     if host_key and (not host_key_fingerprint or not host_key_type):

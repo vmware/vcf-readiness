@@ -35,6 +35,10 @@ class ArchiveLimitError(ValueError):
     """Raised when an HCL bundle archive or gzip payload exceeds safety limits."""
 
 
+class BundleIntegrityError(ValueError):
+    """Raised when an HCL bundle member fails SHA-256 or schema verification."""
+
+
 def _read_stream_bounded(stream: Any, max_bytes: int, label: str) -> bytes:
     chunks: List[bytes] = []
     total = 0
@@ -155,13 +159,8 @@ def ensure_auto_hcl_bundle(bundle_name: str = "vcf_hcl_bundle_latest.zip", max_a
     hcl_dir = get_hcl_dir()
     candidates = set()
 
-    # Search in ~/.vcf-readiness/hcl/
+    # Search only in the dedicated ~/.vcf-readiness/hcl/ directory (never untrusted CWD)
     candidates.update([p for p in glob.glob(os.path.join(hcl_dir, "vcf_hcl_bundle_*.zip")) if os.path.exists(p)])
-
-    # Search in cwd only if hcl_dir is different from cwd
-    cwd = os.path.abspath(".")
-    if os.path.abspath(hcl_dir) != cwd:
-        candidates.update([os.path.abspath(p) for p in glob.glob("vcf_hcl_bundle_*.zip") if os.path.exists(p)])
 
     existing_bundles = sorted(
         list(candidates),
@@ -379,9 +378,20 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
             metadata["dataset_age_days"] = dataset_age_days
             metadata["bundle_filename"] = os.path.basename(bundle_zip_path)
 
+            expected_digests = metadata.get("sha256", metadata.get("digests", {}))
+            if not isinstance(expected_digests, dict):
+                raise BundleIntegrityError("Invalid HCL bundle digest metadata")
+
+            def _verify_member_digest(member_name: str, payload_bytes: bytes) -> None:
+                exp = expected_digests.get(member_name)
+                if exp is not None:
+                    if not isinstance(exp, str) or hashlib.sha256(payload_bytes).hexdigest() != exp.strip().lower():
+                        raise BundleIntegrityError(f"HCL bundle member digest mismatch for '{member_name}'")
+
             if "all.json" in namelist:
                 try:
                     raw_bytes = _read_zip_member_bounded(z, "all.json", budget)
+                    _verify_member_digest("all.json", raw_bytes)
                     if raw_bytes.startswith(b"\x1f\x8b"):
                         try:
                             raw_bytes = _gunzip_bytes_bounded(raw_bytes, label="all.json")
@@ -468,23 +478,22 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
                                 json_hcl["pairs"].setdefault(pair_key, []).append(item)
                                 json_hcl["_pci_pairs"].setdefault(pair_key, []).append(item)
                                 json_hcl[pair_key] = item
-                except ArchiveLimitError:
+                except (ArchiveLimitError, BundleIntegrityError):
                     raise
                 except Exception as e:
                     logger.warning(f"Error parsing all.json from bundle: {e}")
 
+            validated_io_bytes = None
             if "io_nics.json" in namelist:
                 try:
                     raw_io_bytes = _read_zip_member_bounded(z, "io_nics.json", budget)
+                    _verify_member_digest("io_nics.json", raw_io_bytes)
                     io_cat = json.loads(raw_io_bytes.decode("utf-8"))
+                    if not isinstance(io_cat, (dict, list)):
+                        raise BundleIntegrityError("Invalid io_nics.json schema: expected object or array")
                     _apply_io_nics_catalog(json_hcl, io_catalog=io_cat)
-                    cached_io_path = os.path.join(get_hcl_dir(), "io_nics.json")
-                    try:
-                        with open(cached_io_path, "wb") as f_out:
-                            f_out.write(raw_io_bytes)
-                    except Exception:
-                        pass
-                except ArchiveLimitError:
+                    validated_io_bytes = raw_io_bytes
+                except (ArchiveLimitError, BundleIntegrityError):
                     raise
                 except Exception as e:
                     logger.warning(f"Error parsing io_nics.json from bundle: {e}")
@@ -501,8 +510,9 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
                         budget,
                         max_member_bytes=min(8 * 1024 * 1024, MAX_BUNDLE_MEMBER_BYTES),
                     )
+                    _verify_member_digest(MEMBER, mt_bytes)
                     memory_tiering = validate_catalog(json.loads(mt_bytes.decode('utf-8')))
-                except ArchiveLimitError:
+                except (ArchiveLimitError, BundleIntegrityError):
                     raise
                 except (json.JSONDecodeError, UnicodeError, ValueError, KeyError, TypeError) as exc:
                     logger.error('Invalid Memory Tiering dataset in HCL bundle: %s', exc)
@@ -516,7 +526,9 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
             csv_files = [f for f in namelist if f.endswith(".csv")]
             for csv_name in csv_files:
                 try:
-                    lines = _read_zip_member_bounded(z, csv_name, budget).decode("utf-8", errors="ignore").splitlines()
+                    csv_raw = _read_zip_member_bounded(z, csv_name, budget)
+                    _verify_member_digest(csv_name, csv_raw)
+                    lines = csv_raw.decode("utf-8", errors="ignore").splitlines()
                     reader = csv.DictReader(lines)
                     for row in reader:
                         model = str(row.get("Model", "")).strip()
@@ -526,15 +538,28 @@ def import_hcl_bundle(bundle_zip_path: str) -> tuple:
                             for t in tier.split("\n"):
                                 if t.strip():
                                     csv_db[model].add(t.strip())
-                except ArchiveLimitError:
+                except (ArchiveLimitError, BundleIntegrityError):
                     raise
                 except Exception as e:
                     logger.warning(f"Error parsing {csv_name} from bundle: {e}")
 
+            if validated_io_bytes is not None:
+                cached_io_path = os.path.join(get_hcl_dir(), "io_nics.json")
+                try:
+                    fd_io, tmp_io = tempfile.mkstemp(prefix=".io_nics-", suffix=".tmp", dir=get_hcl_dir())
+                    try:
+                        with os.fdopen(fd_io, "wb") as f_out:
+                            f_out.write(validated_io_bytes)
+                        os.replace(tmp_io, cached_io_path)
+                    finally:
+                        if os.path.exists(tmp_io):
+                            os.unlink(tmp_io)
+                except Exception:
+                    pass
             metadata["json_models_count"] = len(json_hcl)
             metadata["csv_models_count"] = len(csv_db)
 
-    except ArchiveLimitError:
+    except (ArchiveLimitError, BundleIntegrityError):
         raise
     except Exception as e:
         logger.error(f"Failed to open HCL bundle zip {bundle_zip_path}: {e}")

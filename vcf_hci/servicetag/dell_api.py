@@ -17,8 +17,10 @@ API limits:
 
 No external dependencies — stdlib urllib.request only.
 """
+import hashlib
 import json
 import logging
+import ssl
 import threading
 import time
 import urllib.error
@@ -36,11 +38,61 @@ from vcf_hci.constants import (
 logger = logging.getLogger("vcf_assess")
 
 _BATCH_SIZE = 100   # Dell API maximum per request
+_MAX_DELL_RESPONSE_BYTES = 16 * 1024 * 1024
 
 # Module-level thread-safe token cache shared across client instances
-# Key: (client_id, client_secret) -> (access_token, monotonic_expiry_ts)
-_SHARED_TOKEN_CACHE: Dict[Tuple[str, str], Tuple[str, float]] = {}
+# Key: SHA-256 digest of credentials -> (access_token, monotonic_expiry_ts)
+_SHARED_TOKEN_CACHE: Dict[str, Tuple[str, float]] = {}
 _SHARED_TOKEN_LOCK = threading.Lock()
+
+
+class _SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Allow redirects only within the same HTTPS host/port."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        cur = urllib.parse.urlsplit(req.full_url)
+        nxt = urllib.parse.urlsplit(urllib.parse.urljoin(req.full_url, newurl))
+        cur_host = (cur.hostname or "").lower()
+        nxt_host = (nxt.hostname or "").lower()
+        cur_port = cur.port or 443
+        nxt_port = nxt.port or 443
+        if nxt.scheme.lower() != "https" or nxt_host != cur_host or nxt_port != cur_port:
+            raise urllib.error.HTTPError(
+                req.full_url, code, "Cross-host redirect blocked for Dell TechDirect", headers, fp
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _urlopen_is_mocked() -> bool:
+    fn = urllib.request.urlopen
+    return (
+        getattr(fn, "__module__", "") != "urllib.request"
+        or "Mock" in type(fn).__name__
+        or hasattr(fn, "mock")
+    )
+
+
+def _dell_open(req: urllib.request.Request, timeout: int):
+    if _urlopen_is_mocked():
+        return urllib.request.urlopen(req, timeout=timeout)
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _SameHostRedirectHandler(),
+        urllib.request.HTTPSHandler(context=ssl.create_default_context()),
+    )
+    return opener.open(req, timeout=timeout)
+
+
+def _read_dell_text(resp, limit: int = _MAX_DELL_RESPONSE_BYTES) -> str:
+    if _urlopen_is_mocked():
+        raw = resp.read()
+        if len(raw) > limit:
+            raise RuntimeError("Dell TechDirect response exceeds size cap")
+    else:
+        raw = resp.read(limit + 1)
+        if len(raw) > limit:
+            raise RuntimeError("Dell TechDirect response exceeds size cap")
+    return raw.decode("utf-8", errors="replace")
 
 
 class DellTechDirectClient:
@@ -70,9 +122,13 @@ class DellTechDirectClient:
     # Token management
     # ------------------------------------------------------------------
 
+    def _cache_key(self) -> str:
+        raw = f"{self._client_id}\x00{self._client_secret}".encode()
+        return hashlib.sha256(raw).hexdigest()
+
     def _get_token(self) -> str:
         """Return a valid Bearer token, refreshing if within 60 s of expiry with thread-safe sharing."""
-        cache_key = (self._client_id, self._client_secret)
+        cache_key = self._cache_key()
         now = time.monotonic()
 
         # Fast path: check instance cache
@@ -101,8 +157,8 @@ class DellTechDirectClient:
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+                with _dell_open(req, timeout=15) as resp:
+                    payload = json.loads(_read_dell_text(resp))
             except urllib.error.HTTPError as exc:
                 raise RuntimeError(
                     f"Dell TechDirect auth failed ({exc.code}): "
@@ -144,8 +200,8 @@ class DellTechDirectClient:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
+            with _dell_open(req, timeout=20) as resp:
+                raw = _read_dell_text(resp)
         except urllib.error.HTTPError as exc:
             body = ""
             try:

@@ -117,9 +117,11 @@ def cleanup_python_source() -> str:
     """Python source run on the jump host. Path arrives as argv[1], retain_count as optional argv[2]."""
     return r"""
 import json, os, re, shutil, sys
-path = os.path.realpath(sys.argv[1])
+path_re = re.compile(r"^(/private)?/tmp/vcfr_remote_[a-f0-9]{8,16}$")
+raw_path = sys.argv[1]
+path = os.path.realpath(raw_path)
 retain = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 0
-if not re.match(r"^(/private)?/tmp/vcfr_remote_[a-f0-9]{8,16}$", path):
+if os.path.islink(raw_path) or not path_re.fullmatch(path):
     sys.stderr.write("refusing path\n")
     sys.exit(1)
 marker_path = os.path.join(path, ".vcfr_marker")
@@ -127,7 +129,10 @@ if not os.path.isfile(marker_path):
     sys.stderr.write("missing marker\n")
     sys.exit(2)
 try:
-    with open(marker_path, encoding="utf-8") as fh:
+    if hasattr(os, "getuid") and os.lstat(path).st_uid != os.getuid():
+        raise OSError("sandbox owner mismatch")
+    fd = os.open(marker_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, encoding="utf-8") as fh:
         data = json.load(fh)
 except Exception:
     sys.stderr.write("bad marker\n")
@@ -136,13 +141,14 @@ if not isinstance(data, dict) or data.get("marker") != "vcf-readiness-ephemeral-
     sys.stderr.write("marker mismatch\n")
     sys.exit(3)
 run_id = str(data.get("run_id") or "")
-if run_id not in os.path.basename(path):
+if not run_id or os.path.basename(path) != "vcfr_remote_" + run_id:
     sys.stderr.write("run id mismatch\n")
     sys.exit(3)
 
 if retain > 0:
     root = "/tmp"
     name_re = re.compile(r"^vcfr_remote_[a-f0-9]{8,16}$")
+    my_uid = os.getuid() if hasattr(os, "getuid") else None
     sandboxes = []
     try:
         entries = list(os.scandir(root))
@@ -153,14 +159,35 @@ if retain > 0:
         if not name_re.match(name):
             continue
         raw = os.path.join(root, name)
+        try:
+            if entry.is_symlink():
+                continue
+            st = os.lstat(raw)
+            if my_uid is not None and st.st_uid != my_uid:
+                continue
+        except OSError:
+            continue
         rp = os.path.realpath(raw)
+        if not path_re.match(rp):
+            continue
         mp = os.path.join(rp, ".vcfr_marker")
-        if os.path.isfile(mp):
-            try:
-                mtime = os.path.getmtime(rp)
-                sandboxes.append((mtime, rp))
-            except OSError:
-                pass
+        try:
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(mp, flags)
+            with os.fdopen(fd, encoding="utf-8") as fh:
+                m_doc = json.load(fh)
+        except Exception:
+            continue
+        if not isinstance(m_doc, dict) or m_doc.get("marker") != "vcf-readiness-ephemeral-sandbox":
+            continue
+        m_run = str(m_doc.get("run_id") or "")
+        if not m_run or os.path.basename(rp) != "vcfr_remote_" + m_run:
+            continue
+        try:
+            mtime = os.path.getmtime(rp)
+            sandboxes.append((mtime, rp))
+        except OSError:
+            pass
     sandboxes.sort(key=lambda item: item[0], reverse=True)
     # Retain the newest `retain` sandboxes across /tmp, prune older ones
     for _, sp in sandboxes[retain:]:
@@ -275,24 +302,33 @@ except OSError as exc:
     sys.stderr.write("cannot list /tmp: %s\n" % exc)
     sys.exit(1)
 now = time.time()
+my_uid = os.getuid() if hasattr(os, "getuid") else None
 for name in names:
     if not name_re.match(name):
         continue
     raw = os.path.join(root, name)
+    try:
+        if os.path.islink(raw):
+            continue
+        st = os.lstat(raw)
+        if my_uid is not None and st.st_uid != my_uid:
+            continue
+    except OSError:
+        continue
     path = os.path.realpath(raw)
     if not path_re.match(path):
         continue
     marker_path = os.path.join(path, ".vcfr_marker")
-    if not os.path.isfile(marker_path):
-        continue
     try:
-        with open(marker_path, encoding="utf-8") as fh:
+        fd = os.open(marker_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, encoding="utf-8") as fh:
             marker = json.load(fh)
     except Exception:
         continue
     if not isinstance(marker, dict) or marker.get("marker") != "vcf-readiness-ephemeral-sandbox":
         continue
-    if str(marker.get("run_id") or "") not in os.path.basename(path):
+    m_run = str(marker.get("run_id") or "")
+    if not m_run or os.path.basename(path) != "vcfr_remote_" + m_run:
         continue
     lock_path = os.path.join(path, ".vcfr_lock")
     alive = False
@@ -317,7 +353,7 @@ for name in names:
                             cmdline = fh.read().replace(b"\x00", b" ").decode("utf-8", "replace")
                     except OSError:
                         cmdline = ""
-                    if "vcf" not in cmdline and "worker.pyz" not in cmdline and "python" not in cmdline:
+                    if "worker.pyz" not in cmdline:
                         alive = False
     if alive and not force:
         active.append(path)
@@ -328,7 +364,7 @@ for name in names:
         if pid and pid > 1:
             try:
                 pgid = os.getpgid(pid)
-                if pgid > 1 and pgid != os.getpgrp():
+                if pgid == pid and pgid > 1 and pgid != os.getpgrp():
                     os.killpg(pgid, 15)
                 else:
                     os.kill(pid, 15)
@@ -348,7 +384,7 @@ for name in names:
             if alive:
                 try:
                     pgid = os.getpgid(pid)
-                    if pgid > 1 and pgid != os.getpgrp():
+                    if pgid == pid and pgid > 1 and pgid != os.getpgrp():
                         os.killpg(pgid, 9)
                     else:
                         os.kill(pid, 9)
@@ -520,11 +556,11 @@ def kill_pid_tree(pid):
                 cmdline = fh.read().replace(b"\x00", b" ").decode("utf-8", "replace")
         except OSError:
             cmdline = ""
-        if "vcf" not in cmdline and "worker.pyz" not in cmdline and "python" not in cmdline:
+        if "worker.pyz" not in cmdline:
             return
     try:
         pgid = os.getpgid(pid)
-        if pgid > 1 and pgid != os.getpgrp():
+        if pgid == pid and pgid > 1 and pgid != os.getpgrp():
             os.killpg(pgid, 15)
         else:
             os.kill(pid, 15)
@@ -546,7 +582,7 @@ def kill_pid_tree(pid):
     if alive:
         try:
             pgid = os.getpgid(pid)
-            if pgid > 1 and pgid != os.getpgrp():
+            if pgid == pid and pgid > 1 and pgid != os.getpgrp():
                 os.killpg(pgid, 9)
             else:
                 os.kill(pid, 9)
@@ -558,16 +594,25 @@ def kill_pid_tree(pid):
         time.sleep(0.2)
 
 def terminate_sandbox(path):
+    my_uid = os.getuid() if hasattr(os, "getuid") else None
+    try:
+        if os.path.islink(path):
+            return False, "refusing symlink"
+        st = os.lstat(path)
+        if my_uid is not None and st.st_uid != my_uid:
+            return False, "refusing unowned sandbox"
+    except OSError as exc:
+        return False, str(exc)
     rp = os.path.realpath(path)
     if not path_re.match(rp):
         return False, "refusing path"
     marker_path = os.path.join(rp, ".vcfr_marker")
-    if not os.path.isfile(marker_path):
-        return False, "missing marker"
     try:
-        with open(marker_path, encoding="utf-8") as fh:
+        fd = os.open(marker_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, encoding="utf-8") as fh:
             marker = json.load(fh)
-        if not isinstance(marker, dict) or marker.get("marker") != "vcf-readiness-ephemeral-sandbox":
+        m_run = str(marker.get("run_id") or "")
+        if not isinstance(marker, dict) or marker.get("marker") != "vcf-readiness-ephemeral-sandbox" or not m_run or os.path.basename(rp) != "vcfr_remote_" + m_run:
             return False, "marker mismatch"
     except Exception:
         return False, "bad marker"

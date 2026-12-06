@@ -180,6 +180,12 @@ def audit_bmc(
     result = evaluate_evidence(evidence, profile=profile, control_ids=control_ids)
     result["host"] = host
     result["elapsed_seconds"] = round(time.monotonic() - started, 2)
+    if redact:
+        from vcf_hci.security.redaction import redact_security_findings
+        if isinstance(result.get("findings"), list):
+            result["findings"] = redact_security_findings(result["findings"])
+        if isinstance(result.get("scg_findings"), list):
+            result["scg_findings"] = redact_security_findings(result["scg_findings"])
     if include_evidence:
         result["evidence"] = redact_security_evidence(evidence) if redact else evidence
     return result

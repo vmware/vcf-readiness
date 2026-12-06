@@ -27,12 +27,11 @@ if TYPE_CHECKING:
 else:
     _ApiMixinBase = object
 
-from vcf_hci import (
-    normalize_output_dir,
-    parse_ip_targets,
-)
+from vcf_hci import parse_ip_targets
 from vcf_hci.summary_io import load_summary
+from vcf_hci.tls_utils import build_ssl_context
 from vcf_hci.web import vault_session
+from vcf_hci.web.desktop import _resolve_safe_output_dir
 from vcf_hci.web.job_guard import exclusive_fleet_change, fleet_worker
 from vcf_hci.web.scan_worker import (
     _broadcast,
@@ -152,7 +151,11 @@ class ScanApiMixin(_ApiMixinBase):
         threads = min(32, max(1, threads))
 
         raw_outdir = body.get("output_dir", "").strip()
-        outdir = normalize_output_dir(raw_outdir)
+        is_remote = bool(self._is_remote_server())
+        outdir = _resolve_safe_output_dir(raw_outdir, is_remote)
+        if not outdir:
+            self._send_json({"error": "output_dir is outside allowed directories"}, 400)
+            return
 
         try:
             os.makedirs(outdir, exist_ok=True)
@@ -268,10 +271,26 @@ class ScanApiMixin(_ApiMixinBase):
         _cancel_event.clear()
 
         is_retry = bool(body.get("is_retry", False))
-        append_outdir = (body.get("append_outdir", "") or "").strip() or None
+        raw_append_outdir = (body.get("append_outdir", "") or "").strip() or None
+        append_outdir = None
+        if raw_append_outdir:
+            append_outdir = _resolve_safe_output_dir(raw_append_outdir, is_remote, is_append=True)
+            if not append_outdir:
+                self._send_json({"error": "append_outdir is outside allowed directories"}, 400)
+                return
         auto_retry = bool(body.get("auto_retry", True))
         verify_ssl = bool(body.get("verify_ssl", False))
         ca_bundle = body.get("ca_bundle", None) or None
+        if is_remote and ca_bundle:
+            if not isinstance(ca_bundle, str) or not ca_bundle.strip().startswith("-----BEGIN CERTIFICATE-----"):
+                self._send_json({"error": "Filesystem CA bundle paths are not accepted on an exposed listener."}, 400)
+                return
+            ca_bundle = ca_bundle.strip()
+            try:
+                build_ssl_context(verify_ssl=verify_ssl, cadata=ca_bundle, exposed=True)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, 400)
+                return
         dns_lookup = bool(body.get("dns_lookup", False))
         pinned_thumbprints = body.get("pinned_thumbprints", {}) or {}
         enable_dash = bool(body.get("enable_dash", False))

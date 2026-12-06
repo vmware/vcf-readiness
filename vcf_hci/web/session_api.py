@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import re
-import socket
 import ssl
 import threading
 import time
@@ -46,6 +45,7 @@ from vcf_hci.tls_utils import (
     build_ssl_context,
     format_ssl_error,
     inspect_server_certificate,
+    url_is_allowed_bmc_target,
 )
 from vcf_hci.vault import (
     MIN_PASSPHRASE_LEN,
@@ -59,8 +59,10 @@ from vcf_hci.vault import (
 from vcf_hci.web import vault_session
 from vcf_hci.web.desktop import (
     _browse_folder_dialog,
+    _is_safe_desktop_folder,
     _open_folder_in_desktop,
     _resolve_desktop_open_path,
+    _within_directory,
 )
 from vcf_hci.web.scan_worker import (
     _get_dispatch,
@@ -100,11 +102,9 @@ def _is_safe_session_redirect(redirect_url: str, host: str) -> bool:
         parsed = urlparse(redirect_url)
         if not parsed.netloc:
             return redirect_url.startswith("/redfish/") and "Sessions" in redirect_url
-        target_host = host.split(":")[0].lower().strip("[]")
-        redir_host = (parsed.hostname or "").lower().strip("[]")
         return (
-            parsed.scheme in ("https", "http")
-            and redir_host == target_host
+            parsed.scheme == "https"
+            and url_is_allowed_bmc_target(redirect_url, host, scheme="https")
             and parsed.path.startswith("/redfish/")
             and "Sessions" in parsed.path
         )
@@ -124,6 +124,7 @@ def _delete_test_session(
         return
     try:
         from vcf_hci.collector.http_session import RedfishSessionManager
+
         mgr = RedfishSessionManager(
             host=ip,
             session_uri=session_uri,
@@ -132,19 +133,8 @@ def _delete_test_session(
             pinned_thumbprints=pinned_thumbprints,
         )
         mgr.close()
-    except Exception:
-        try:
-            delete_url = session_uri if session_uri.startswith("http") else f"https://{ip}/{session_uri.lstrip('/')}"
-            req = urllib.request.Request(
-                delete_url,
-                headers={"X-Auth-Token": session_token},
-                method="DELETE",
-            )
-            del_opener = build_bmc_opener(ssl_context=ctx, pinned_thumbprints=pinned_thumbprints)
-            with del_opener.open(req, timeout=3.0):
-                pass
-        except Exception as exc:
-            logger.debug("Failed to delete test session on %s: %s", ip, exc)
+    except Exception as exc:
+        logger.debug("Failed to delete test session on %s: %s", ip, exc)
 
 
 def _probe_bmc_credentials(
@@ -264,6 +254,10 @@ def _probe_bmc_credentials(
             return True, status, "", None
 
     # ── Step 2: Fallback to HTTP Basic Auth on Systems/Managers ───────────────
+    # Only fall back when session endpoints were unsupported/unavailable; never
+    # hammer additional Basic Auth attempts after an explicit 401/403 rejection.
+    if auth_failed_code:
+        return False, auth_failed_code, "Invalid credentials or unauthorized", None
     # We do NOT test GET /redfish/v1/SessionService/Sessions with Basic Auth because modern
     # BMCs (e.g. Lenovo XCC 3) reject reading the Session collection with HTTP 401 Unauthorized.
     basic_token = base64.b64encode(f"{user}:{pwd}".encode()).decode()
@@ -488,12 +482,12 @@ class SessionApiMixin(_ApiMixinBase):
                 if is_cloud_metadata_target(cand):
                     return None
                 try:
-                    with socket.create_connection((cand, 443), timeout=0.5):
+                    with create_pinned_connection((cand, 443), timeout=0.5):
                         return cand
                 except OSError:
                     pass
                 try:
-                    with socket.create_connection((cand, 80), timeout=0.4):
+                    with create_pinned_connection((cand, 80), timeout=0.4):
                         return cand
                 except OSError:
                     pass
@@ -616,12 +610,12 @@ class SessionApiMixin(_ApiMixinBase):
 
         def _check_tcp_batch(cand: str) -> Tuple[str, bool]:
             try:
-                with socket.create_connection((cand, 443), timeout=0.8):
+                with create_pinned_connection((cand, 443), timeout=0.8):
                     return cand, True
             except OSError:
                 pass
             try:
-                with socket.create_connection((cand, 80), timeout=0.4):
+                with create_pinned_connection((cand, 80), timeout=0.4):
                     return cand, True
             except OSError:
                 pass
@@ -933,52 +927,62 @@ class SessionApiMixin(_ApiMixinBase):
     def _api_vault_entries(self) -> None:
         if not self._vault_guard():
             return
-        v = self._vault_or_423()
-        if v is None:
+        res = vault_session.with_vault(
+            lambda v: {"ok": True, "entries": v.list_entries(), "entry_count": v.entry_count}
+        )
+        if res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
             return
-        self._send_json({"ok": True, "entries": v.list_entries(), "entry_count": v.entry_count})
+        self._send_json(res)
 
     def _api_vault_set_entry(self) -> None:
         if not self._vault_guard():
             return
-        v = self._vault_or_423()
-        if v is None:
-            return
         body = self._read_json_body()
-        try:
-            written = v.set_entry(
-                str(body.get("target", "")),
-                str(body.get("username", "")),
-                str(body.get("password", "")),
-                str(body.get("note", "") or ""),
-            )
-            v.save()
-        except VaultError as exc:
-            self._send_json({"ok": False, "error": str(exc)}, 400)
+
+        def _op(v):
+            try:
+                written = v.set_entry(
+                    str(body.get("target", "")),
+                    str(body.get("username", "")),
+                    str(body.get("password", "")),
+                    str(body.get("note", "") or ""),
+                )
+                v.save()
+                return 200, {"ok": True, "written": written, "entry_count": v.entry_count}
+            except VaultError as exc:
+                return 400, {"ok": False, "error": str(exc)}
+
+        res = vault_session.with_vault(_op)
+        if res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
             return
-        self._send_json({"ok": True, "written": written, "entry_count": v.entry_count})
+        status, payload = res
+        self._send_json(payload, status)
 
     def _api_vault_remove(self) -> None:
         if not self._vault_guard():
             return
-        v = self._vault_or_423()
-        if v is None:
-            return
         body = self._read_json_body()
-        removed = v.remove_entry(str(body.get("target", "")))
-        if removed:
-            try:
-                v.save()
-            except VaultError as exc:
-                self._send_json({"ok": False, "error": str(exc)}, 500)
-                return
-        self._send_json({"ok": True, "removed": removed, "entry_count": v.entry_count})
+
+        def _op(v):
+            removed = v.remove_entry(str(body.get("target", "")))
+            if removed:
+                try:
+                    v.save()
+                except VaultError as exc:
+                    return 500, {"ok": False, "error": str(exc)}
+            return 200, {"ok": True, "removed": removed, "entry_count": v.entry_count}
+
+        res = vault_session.with_vault(_op)
+        if res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
+            return
+        status, payload = res
+        self._send_json(payload, status)
 
     def _api_vault_import_csv(self) -> None:
         if not self._vault_guard():
-            return
-        v = self._vault_or_423()
-        if v is None:
             return
         body = self._read_json_body()
         csv_text = body.get("csv_text", "")
@@ -996,27 +1000,31 @@ class SessionApiMixin(_ApiMixinBase):
                              "errors": errors, "warnings": warnings,
                              "error": "Import aborted: fix the listed rows or enable 'skip invalid rows'."}, 400)
             return
-        try:
-            result = v.import_rows(rows, replace=replace, skip_invalid=skip_invalid)
-            all_errors = errors + list(result.get("errors", []))
-            if result["imported"] == 0 and all_errors and not skip_invalid:
-                self._send_json({"ok": False, "imported": 0, "skipped": result["skipped"],
+
+        def _op(v):
+            try:
+                result = v.import_rows(rows, replace=replace, skip_invalid=skip_invalid)
+                all_errors = errors + list(result.get("errors", []))
+                if result["imported"] == 0 and all_errors and not skip_invalid:
+                    return 400, {"ok": False, "imported": 0, "skipped": result["skipped"],
                                  "errors": all_errors, "warnings": warnings,
-                                 "error": "Import aborted: no changes written."}, 400)
-                return
-            v.save()
-        except VaultError as exc:
-            self._send_json({"ok": False, "error": str(exc)}, 400)
+                                 "error": "Import aborted: no changes written."}
+                v.save()
+                return 200, {"ok": True, "imported": result["imported"],
+                             "skipped": result["skipped"] + len(errors),
+                             "errors": all_errors, "warnings": warnings, "entry_count": v.entry_count}
+            except VaultError as exc:
+                return 400, {"ok": False, "error": str(exc)}
+
+        res = vault_session.with_vault(_op)
+        if res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
             return
-        self._send_json({"ok": True, "imported": result["imported"],
-                         "skipped": result["skipped"] + len(errors),
-                         "errors": all_errors, "warnings": warnings, "entry_count": v.entry_count})
+        status, payload = res
+        self._send_json(payload, status)
 
     def _api_vault_coverage(self) -> None:
         if not self._vault_guard():
-            return
-        v = self._vault_or_423()
-        if v is None:
             return
         body = self._read_json_body()
         raw_targets = body.get("targets", "")
@@ -1028,29 +1036,42 @@ class SessionApiMixin(_ApiMixinBase):
         except Exception as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
-        self._send_json({"ok": True, **v.coverage(targets)})
+        res = vault_session.with_vault(lambda v: {"ok": True, **v.coverage(targets)})
+        if res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
+            return
+        self._send_json(res)
 
     def _api_vault_bmc_pins(self, save: bool = False) -> None:
         if not self._vault_guard():
             return
-        v = self._vault_or_423()
-        if v is None:
-            return
         if not save:
-            self._send_json({"ok": True, "pins": v.bmc_pins()})
+            res = vault_session.with_vault(lambda v: {"ok": True, "pins": v.bmc_pins()})
+            if res is None:
+                self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
+                return
+            self._send_json(res)
             return
         body = self._read_json_body()
         pins = body.get("pins") if isinstance(body, dict) else None
         if not isinstance(pins, dict) or len(pins) > 2048:
             self._send_json({"ok": False, "error": "Invalid BMC certificate pins."}, 400)
             return
-        try:
-            count = v.set_bmc_pins(pins)
-            v.save()
-        except VaultError as exc:
-            self._send_json({"ok": False, "error": str(exc)}, 400)
+
+        def _op(v):
+            try:
+                count = v.set_bmc_pins(pins)
+                v.save()
+                return 200, {"ok": True, "saved": count}
+            except VaultError as exc:
+                return 400, {"ok": False, "error": str(exc)}
+
+        res = vault_session.with_vault(_op)
+        if res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
             return
-        self._send_json({"ok": True, "saved": count})
+        status, payload = res
+        self._send_json(payload, status)
 
     # ── Folder browsing and open in desktop ───────────────────────────────────
 
@@ -1060,6 +1081,8 @@ class SessionApiMixin(_ApiMixinBase):
             return
         body = self._read_json_body() or {}
         initial_dir = body.get("initial_dir", "").strip() or None
+        if initial_dir and not _is_safe_desktop_folder(initial_dir):
+            initial_dir = None
         browse_fn = _get_dispatch("_browse_folder_dialog", _browse_folder_dialog)
         chosen = browse_fn(initial_dir=initial_dir)
         if chosen:
@@ -1107,7 +1130,11 @@ class SessionApiMixin(_ApiMixinBase):
             is_disconnected = bool(_state.get("disconnected_jump_scan"))
             is_remote_pending = is_remote_running or is_disconnected
         outdir = os.path.expanduser(outdir) if outdir else get_default_output_dir()
+        outdir_real = os.path.realpath(os.path.abspath(outdir))
         safe = re.sub(r"[^A-Za-z0-9 _.()@-]", "_", os.path.basename(filename))
+        if not safe.lower().endswith(".html"):
+            self.send_error(404, f"Report not found: {safe}")
+            return
         path = os.path.join(outdir, safe)
         if not os.path.isfile(path):
             alt_reports = os.path.join(outdir, "reports", safe)
@@ -1148,6 +1175,9 @@ class SessionApiMixin(_ApiMixinBase):
                 else:
                     self.send_error(404, f"Report not found: {safe}")
                     return
+        if os.path.islink(path) or not _within_directory(os.path.realpath(path), outdir_real):
+            self.send_error(403, "Forbidden: report path outside output directory")
+            return
         try:
             with open(path, "rb") as fh:
                 body = fh.read()

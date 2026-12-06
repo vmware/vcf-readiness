@@ -342,9 +342,29 @@ def _obfuscate_string_value(
 
     s = EUI_RE.sub(_eui_replace, s)
 
-    # Scrub internal domains
+    # Scrub internal domains and email addresses
     s = CORP_DOMAIN_RE.sub("host.example.com", s)
     s = LAB_DOMAIN_RE.sub("host.example.com", s)
+    s = re.sub(
+        r"\b[a-zA-Z0-9.-]+\.(?:local|internal|corp|lan|home\.arpa)\b",
+        "host.example.com",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(
+        r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
+        lambda match: match.group(0) if match.group(0) in {
+            "chacha20-poly1305@openssh.com",
+            "aes128-gcm@openssh.com",
+            "aes256-gcm@openssh.com",
+            "curve25519-sha256@libssh.org",
+            "hmac-sha1-etm@openssh.com",
+            "hmac-sha2-256-etm@openssh.com",
+            "hmac-sha2-512-etm@openssh.com",
+            "sntrup761x25519-sha512@openssh.com",
+        } else "redacted@example.com",
+        s,
+    )
 
     return s
 
@@ -370,17 +390,16 @@ def _obfuscate_security_recursive(
             if contains_pem_private_key(v):
                 continue
 
-            # Special handling for certificate subject/issuer
+            # Special handling for certificate subject/issuer — redact all party fields
             if k_str in ("Subject", "Issuer") and isinstance(v, dict):
                 cert_party = {}
                 for party_k, party_v in v.items():
-                    if isinstance(party_v, str):
+                    if isinstance(party_v, str) and party_v.strip():
                         if party_k == "CommonName":
                             cert_party[party_k] = _obf_label(salt, "CN", party_v)
                         else:
-                            cert_party[party_k] = _obfuscate_string_value(
-                                party_v, salt, host_alias, real_host, real_ip, real_sn, key
-                            )
+                            tag = re.sub(r"[^A-Za-z0-9]", "", str(party_k)).upper()[:6] or "CERT"
+                            cert_party[party_k] = _obf_label(salt, tag, party_v)
                     else:
                         cert_party[party_k] = party_v
                 out[k] = cert_party

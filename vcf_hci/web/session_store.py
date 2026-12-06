@@ -12,10 +12,13 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Optional, Tuple
 
 logger = logging.getLogger("vcf_assess")
+_DPAPI_LOCK = threading.Lock()
+_CRYPTPROTECT_UI_FORBIDDEN = 0x01
 
 SESSION_FILE = os.path.expanduser("~/.vcf-readiness-session.json")
 PROFILE_FILE = os.path.expanduser("~/.vcf-readiness-profiles.json")
@@ -163,8 +166,11 @@ class _SecretStore:
             if not windll:
                 return False
 
+            windll.kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+            windll.kernel32.LocalFree.restype = ctypes.c_void_p
             ok = windll.crypt32.CryptProtectData(
-                ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)
+                ctypes.byref(blob_in), None, None, None, None,
+                _CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(blob_out),
             )
             if not ok:
                 return False
@@ -174,10 +180,10 @@ class _SecretStore:
             ).decode("ascii")
             windll.kernel32.LocalFree(blob_out.pbData)
 
-            secrets = cls._dpapi_load()
-            secrets[key] = ciphertext
-            cls._dpapi_save(secrets)
-            return True
+            with _DPAPI_LOCK:
+                secrets = cls._dpapi_load()
+                secrets[key] = ciphertext
+                return cls._dpapi_save(secrets)
         except Exception:
             return False
 
@@ -210,8 +216,11 @@ class _SecretStore:
             if not windll:
                 return None
 
+            windll.kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+            windll.kernel32.LocalFree.restype = ctypes.c_void_p
             ok = windll.crypt32.CryptUnprotectData(
-                ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)
+                ctypes.byref(blob_in), None, None, None, None,
+                _CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(blob_out),
             )
             if not ok:
                 return None
@@ -224,11 +233,12 @@ class _SecretStore:
 
     @classmethod
     def _dpapi_delete(cls, key: str) -> bool:
-        secrets = cls._dpapi_load()
-        if key in secrets:
-            del secrets[key]
-            cls._dpapi_save(secrets)
-        return True
+        with _DPAPI_LOCK:
+            secrets = cls._dpapi_load()
+            if key in secrets:
+                del secrets[key]
+                return cls._dpapi_save(secrets)
+            return True
 
     @staticmethod
     def _dpapi_load() -> dict:
@@ -240,13 +250,14 @@ class _SecretStore:
             return {}
 
     @staticmethod
-    def _dpapi_save(d: dict) -> None:
+    def _dpapi_save(d: dict) -> bool:
         target_file = _get_dpapi_file()
         try:
             from vcf_hci.vault.store import _atomic_write_private
             _atomic_write_private(target_file, json.dumps(d).encode("utf-8"))
+            return True
         except Exception:
-            pass
+            return False
 
 
 # =============================================================================
@@ -265,13 +276,15 @@ def _load_profiles() -> dict:
 def _save_profiles(profiles: dict) -> bool:
     target_file = _get_profile_file()
     try:
-        with open(target_file, "w", encoding="utf-8") as fh:
-            json.dump({"profiles": profiles,
-                       "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S")}, fh, indent=2)
-        try:
-            os.chmod(target_file, 0o600)
-        except Exception:
-            pass
+        from vcf_hci.vault.store import _atomic_write_private
+        payload = json.dumps(
+            {
+                "profiles": _sanitize_session_dict(profiles) if isinstance(profiles, dict) else {},
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            },
+            indent=2,
+        ).encode("utf-8")
+        _atomic_write_private(target_file, payload)
         return True
     except Exception:
         return False
@@ -305,21 +318,12 @@ def _sanitize_session_dict(obj: Any) -> Any:
 def _save_session(data: dict) -> bool:
     target_file = _get_session_file()
     try:
+        from vcf_hci.vault.store import _atomic_write_private
         sanitized = _sanitize_session_dict(data) if isinstance(data, dict) else {}
         sanitized.pop("no_emojis", None)
         sanitized.pop("scanner_emojis", None)
         sanitized["saved_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        sess_dir = os.path.dirname(os.path.abspath(target_file))
-        os.makedirs(sess_dir, exist_ok=True)
-        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-        mode = 0o600
-        fd = os.open(target_file, flags, mode)
-        with open(fd, "w", encoding="utf-8") as fh:
-            json.dump(sanitized, fh, indent=2)
-        try:
-            os.chmod(target_file, 0o600)
-        except Exception:
-            pass
+        _atomic_write_private(target_file, json.dumps(sanitized, indent=2).encode("utf-8"))
         return True
     except Exception:
         return False

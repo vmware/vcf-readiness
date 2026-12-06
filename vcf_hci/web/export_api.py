@@ -85,6 +85,15 @@ class ExportApiMixin(_ApiMixinBase):
             self.send_header("Content-Disposition", f'inline; filename="{filename}"' if as_html else f'attachment; filename="{filename}"')
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            if as_html:
+                self.send_header(
+                    "Content-Security-Policy",
+                    "default-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; "
+                    "img-src data:; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+                )
+                self.send_header("Cross-Origin-Opener-Policy", "noopener-allow-popups")
             self.end_headers()
             self.wfile.write(payload)
         except Exception:
@@ -161,8 +170,18 @@ class ExportApiMixin(_ApiMixinBase):
             self._send_json({"error": "No scan results available"}, 400)
             return
         try:
-            blob = build_obfuscated_inventory_zip(results, failed_hosts=failed_hosts)
-            fname = f"vcf_inventory_obfuscated_{time.strftime('%Y%m%d_%H%M%S')}.zip"
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(getattr(self, "path", "")).query)
+            inc_val = str((qs.get("include_key") or ["0"])[0] or "0").strip().lower()
+            include_key = inc_val in ("1", "true", "yes")
+            blob = build_obfuscated_inventory_zip(
+                results, failed_hosts=failed_hosts, include_key=include_key,
+            )
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            fname = (
+                f"PRIVATE_DO_NOT_SHARE_vcf_inventory_with_key_{ts}.zip"
+                if include_key
+                else f"vcf_inventory_obfuscated_{ts}.zip"
+            )
             self.send_response(200)
             self.send_header("Content-Type", "application/zip")
             self.send_header("Content-Disposition", f'attachment; filename="{fname}"')

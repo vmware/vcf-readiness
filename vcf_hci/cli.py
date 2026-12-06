@@ -15,7 +15,9 @@ import getpass
 import json
 import logging
 import os
+import signal
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -660,6 +662,12 @@ Examples:
         from vcf_hci.remote.progress import ndjson_scan_callbacks
         _ndjson_cb = ndjson_scan_callbacks()
 
+    _cli_cancel = threading.Event()
+    try:
+        signal.signal(signal.SIGTERM, lambda *_a: _cli_cancel.set())
+    except (ValueError, OSError, AttributeError):
+        pass
+
     scan_res = scan_hosts(
         target_ips=target_ips,
         creds=scan_creds,
@@ -691,6 +699,7 @@ Examples:
         discover_only=args.discover_only,
         prune_inactive=args.prune_inactive,
         site=args.site,
+        cancel_event=_cli_cancel,
         **_ndjson_cb,
     )
 

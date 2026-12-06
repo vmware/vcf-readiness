@@ -140,13 +140,13 @@ def _build_drives_table(
                 dh = str(d.get("drive_health") or "OK")
                 c_warn = d.get("critical_warnings")
                 if isinstance(c_warn, (int, float)) and c_warn > 0:
-                    health_cell = f"<span class='badge danger' title='NVMe Critical Warnings: {c_warn}'>🔴 Alert ({c_warn})</span>"
+                    health_cell = f"<span class='badge danger' title='NVMe Critical Warnings: {_xe(str(c_warn))}'>🔴 Alert ({_xe(str(c_warn))})</span>"
                 elif dh in ("Critical", "Failure"):
-                    health_cell = f"<span class='badge danger'>🔴 {dh}</span>"
+                    health_cell = f"<span class='badge danger'>🔴 {_xe(dh)}</span>"
                 elif dh in ("Warning", "Degraded"):
-                    health_cell = f"<span class='badge warning'>⚠️ {dh}</span>"
+                    health_cell = f"<span class='badge warning'>⚠️ {_xe(dh)}</span>"
                 else:
-                    health_cell = f"<span class='badge success'>🟢 {dh}</span>"
+                    health_cell = f"<span class='badge success'>🟢 {_xe(dh)}</span>"
 
                 tbw = nonnegative_io_total(d.get("tbw_written"))
                 tbr = nonnegative_io_total(d.get("tbr_read"))

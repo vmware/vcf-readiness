@@ -20,6 +20,7 @@ from vcf_hci.security.identity_scrub import scrub_identity_references
 from vcf_hci.security.redaction import (
     obfuscate_security_data,
     redact_security_findings,
+    sanitize_security_secrets,
 )
 from vcf_hci.security.source_identities import network_id
 
@@ -197,6 +198,8 @@ def obfuscate_host_data(
 
     When *key* is provided, real→token pairs are recorded for private key export.
     """
+    salt = salt or os.urandom(16).hex()
+
     def label(s: str, prefix: str, value: str) -> str:
         tok = _obf_label(s, prefix, value)
         if key is not None:
@@ -654,6 +657,17 @@ def obfuscate_host_data(
             real_sn=real_sn_orig,
         )
 
+    if "bmc_security_audit" in d and isinstance(d["bmc_security_audit"], dict):
+        d["bmc_security_audit"] = obfuscate_security_data(
+            d["bmc_security_audit"],
+            host_alias=host_alias,
+            salt=salt,
+            key=key,
+            real_host=real_host_orig,
+            real_ip=real_ip_orig,
+            real_sn=real_sn_orig,
+        )
+
     if "bmc_security_findings" in d and isinstance(d["bmc_security_findings"], list):
         d["bmc_security_findings"] = redact_security_findings(d["bmc_security_findings"])
 
@@ -684,7 +698,7 @@ def obfuscate_host_data(
 
     if raw_cap and isinstance(raw_cap, dict) and not strip_raw:
         try:
-            raw_json_str = json.dumps(raw_cap)
+            raw_json_str = json.dumps(sanitize_security_secrets(raw_cap))
             real_sn = real_sn_orig
             real_host = real_host_orig
             real_ip = real_ip_orig
@@ -712,6 +726,22 @@ def obfuscate_host_data(
             ]
             for dom in _dom_patterns:
                 raw_json_str = re.sub(rf'[a-zA-Z0-9.-]+\.{re.escape(dom)}\b', 'host.example.com', raw_json_str, flags=re.I)
+            raw_json_str = re.sub(
+                r'\b[a-zA-Z0-9.-]+\.(?:local|internal|corp|lan|home\.arpa)\b',
+                'host.example.com',
+                raw_json_str,
+                flags=re.I,
+            )
+            raw_json_str = re.sub(
+                r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b',
+                'redacted@example.com',
+                raw_json_str,
+            )
+            raw_json_str = re.sub(
+                r'\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b',
+                lambda m: label(salt, "IP6", m.group(0)),
+                raw_json_str,
+            )
 
             # Scrub lab BMC hostnames
             _bmc_prefixes = [
@@ -806,6 +836,7 @@ def obfuscate_failed_hosts(
     """Return an obfuscated copy of failed_hosts with IPs, hostnames, and details scrubbed."""
     if not failed_hosts:
         return []
+    salt = salt or os.urandom(16).hex()
     out: List[Dict[str, Any]] = []
     _priv_ip_re = re.compile(
         r'\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b'
@@ -838,7 +869,24 @@ def obfuscate_failed_hosts(
             detail = detail.replace(real_host, alias)
         detail = _priv_ip_re.sub(lambda m: _obf_ip(salt, m.group(0)), detail)
         detail = re.sub(r'[a-zA-Z0-9.-]+\.broadcom\.net', 'host.example.com', detail)
+        detail = re.sub(
+            r'\b[a-zA-Z0-9.-]+\.(?:local|internal|corp|lan|home\.arpa)\b',
+            'host.example.com',
+            detail,
+            flags=re.I,
+        )
+        detail = re.sub(
+            r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b',
+            'redacted@example.com',
+            detail,
+        )
+        detail = re.sub(
+            r'\b(?:[0-9a-fA-F]{1,4}:){2,7}[0-9a-fA-F]{1,4}\b',
+            lambda m: _obf_label(salt, "IP6", m.group(0)),
+            detail,
+        )
         fh_copy["detail"] = detail
+        fh_copy["obfuscated"] = True
         out.append(fh_copy)
     return out
 

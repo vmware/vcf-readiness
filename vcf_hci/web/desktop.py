@@ -17,6 +17,25 @@ from typing import Optional
 from vcf_hci.logging_utils import get_default_output_dir
 
 logger = logging.getLogger("vcf_assess")
+_SENSITIVE_DIR_NAMES = frozenset({
+    ".ssh", ".vcf-readiness", ".aws", ".gnupg", ".kube", ".docker", ".azure",
+})
+
+
+def _windows_system_exe(rel_path: str) -> str:
+    """Return an explicit path under %SystemRoot% on Windows to prevent CWD hijacking."""
+    sys_root = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR") or r"C:\Windows"
+    return os.path.join(sys_root, rel_path)
+
+
+def _is_unc_path(path: str) -> bool:
+    clean = str(path or "").strip()
+    return clean.startswith("\\\\") or clean.startswith("//")
+
+
+def _has_sensitive_component(path: str) -> bool:
+    parts = [p.lower() for p in re.split(r"[\\/]+", os.path.abspath(os.path.expanduser(path))) if p]
+    return any(p in _SENSITIVE_DIR_NAMES for p in parts)
 
 
 def _browse_folder_dialog(initial_dir: Optional[str] = None) -> Optional[str]:
@@ -26,19 +45,31 @@ def _browse_folder_dialog(initial_dir: Optional[str] = None) -> Optional[str]:
     and Linux (zenity / kdialog / yad).
     Returns the chosen folder path, or None if cancelled or unavailable.
     """
+    safe_initial: Optional[str] = None
+    if initial_dir and not _is_unc_path(initial_dir) and _is_safe_desktop_folder(initial_dir):
+        cand = os.path.abspath(os.path.expanduser(initial_dir))
+        if os.path.isdir(cand):
+            safe_initial = cand
+
     # macOS
     if sys.platform == "darwin" and shutil.which("osascript"):
-        script = 'POSIX path of (choose folder with prompt "Select VCF Assessment Output Folder"'
-        if initial_dir and os.path.isdir(os.path.expanduser(initial_dir)):
-            exp = os.path.abspath(os.path.expanduser(initial_dir)).replace("\\", "\\\\").replace('"', '\\"')
-            script += f' default location (POSIX file "{exp}")'
-        script += ')'
+        script = (
+            'set initDir to system attribute "VCFR_INITIAL_DIR"\n'
+            'if initDir is not "" then\n'
+            '  POSIX path of (choose folder with prompt "Select VCF Assessment Output Folder" default location (POSIX file initDir))\n'
+            'else\n'
+            '  POSIX path of (choose folder with prompt "Select VCF Assessment Output Folder")\n'
+            'end if'
+        )
+        env = dict(os.environ)
+        env["VCFR_INITIAL_DIR"] = safe_initial or ""
         try:
             res = subprocess.run(
                 ["osascript", "-e", script],
                 capture_output=True,
                 text=True,
                 timeout=120,
+                env=env,
             )
             if res.returncode == 0:
                 chosen = res.stdout.strip()
@@ -50,27 +81,32 @@ def _browse_folder_dialog(initial_dir: Optional[str] = None) -> Optional[str]:
 
     # Windows
     if sys.platform == "win32":
-        init_cmd = ""
-        if initial_dir and os.path.isdir(os.path.expanduser(initial_dir)):
-            exp = os.path.abspath(os.path.expanduser(initial_dir)).replace("'", "''")
-            init_cmd = f"$f.SelectedPath = '{exp}';"
-
         ps = (
             "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null; "
             "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
             "$f.Description = 'Select VCF Assessment Output Folder'; "
             "$f.ShowNewFolderButton = $true; "
-            f"{init_cmd} "
+            "if ($env:VCFR_INITIAL_DIR -and (Test-Path -LiteralPath $env:VCFR_INITIAL_DIR -PathType Container)) { "
+            "$f.SelectedPath = $env:VCFR_INITIAL_DIR }; "
             "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }"
         )
+        env = dict(os.environ)
+        if safe_initial:
+            env["VCFR_INITIAL_DIR"] = safe_initial
+        else:
+            env.pop("VCFR_INITIAL_DIR", None)
+        ps_exe = _windows_system_exe(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+        if not os.path.isabs(ps_exe) or not os.path.isfile(ps_exe):
+            return None
         try:
             _CREATE_NO_WINDOW = 0x08000000
             res = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                [ps_exe, "-NoProfile", "-NonInteractive", "-Command", ps],
                 capture_output=True,
                 text=True,
                 timeout=120,
                 creationflags=_CREATE_NO_WINDOW,
+                env=env,
             )
             if res.returncode == 0:
                 chosen = res.stdout.strip()
@@ -83,8 +119,8 @@ def _browse_folder_dialog(initial_dir: Optional[str] = None) -> Optional[str]:
     # Linux / other Unix desktop
     if shutil.which("zenity"):
         cmd = ["zenity", "--file-selection", "--directory", "--title=Select VCF Assessment Output Folder"]
-        if initial_dir and os.path.isdir(os.path.expanduser(initial_dir)):
-            cmd.extend(["--filename", os.path.abspath(os.path.expanduser(initial_dir))])
+        if safe_initial:
+            cmd.extend(["--filename", safe_initial])
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
             if res.returncode == 0:
@@ -96,7 +132,7 @@ def _browse_folder_dialog(initial_dir: Optional[str] = None) -> Optional[str]:
             return None
 
     if shutil.which("kdialog"):
-        start_dir = os.path.abspath(os.path.expanduser(initial_dir)) if initial_dir and os.path.isdir(os.path.expanduser(initial_dir)) else os.path.expanduser("~")
+        start_dir = safe_initial or os.path.expanduser("~")
         cmd = ["kdialog", "--getexistingdirectory", start_dir, "--title", "Select VCF Assessment Output Folder"]
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
@@ -128,29 +164,60 @@ def _is_safe_desktop_folder(path: str) -> bool:
     if not path or not isinstance(path, str):
         return False
     clean = path.strip()
-    if not clean:
+    if not clean or _is_unc_path(clean) or _components_escape(clean):
         return False
     # Reject Windows drive-letter / backslash paths on POSIX to prevent relative path confusion
     if sys.platform != "win32" and ("\\" in clean or re.match(r"^[a-zA-Z]:", clean)):
         return False
     try:
-        abs_p = os.path.realpath(os.path.abspath(os.path.expanduser(clean)))
-        home_dir = os.path.realpath(os.path.abspath(os.path.expanduser("~")))
-        cwd_dir = os.path.realpath(os.path.abspath(os.getcwd()))
-        default_out = os.path.realpath(os.path.abspath(os.path.expanduser(get_default_output_dir())))
-        temp_dir = os.path.realpath(os.path.abspath(tempfile.gettempdir()))
+        if _has_sensitive_component(clean):
+            return False
+        abs_p = os.path.normcase(os.path.realpath(os.path.abspath(os.path.expanduser(clean))))
+        home_dir = os.path.normcase(os.path.realpath(os.path.abspath(os.path.expanduser("~"))))
+        cwd_dir = os.path.normcase(os.path.realpath(os.path.abspath(os.getcwd())))
+        default_out = os.path.normcase(os.path.realpath(os.path.abspath(os.path.expanduser(get_default_output_dir()))))
+        temp_dir = os.path.normcase(os.path.realpath(os.path.abspath(tempfile.gettempdir())))
 
         # System root directories that must never be opened directly
-        system_roots = {"/", "/root", "/bin", "/sbin", "/etc", "/usr", "/var", "/private", "C:\\", "C:\\Windows", "C:\\Windows\\System32"}
-        if abs_p in system_roots or clean in system_roots:
+        system_roots = {
+            os.path.normcase(r)
+            for r in ("/", "/root", "/bin", "/sbin", "/etc", "/usr", "/var", "/private", "C:\\", "C:\\Windows", "C:\\Windows\\System32")
+        }
+        if abs_p in system_roots or os.path.normcase(clean) in system_roots:
             return False
 
-        for safe_root in (home_dir, cwd_dir, default_out, temp_dir):
-            if abs_p == safe_root or abs_p.startswith(safe_root + os.sep):
-                return True
-        return False
+        return any(_within_directory(abs_p, safe_root) for safe_root in (home_dir, cwd_dir, default_out, temp_dir))
     except Exception:
         return False
+
+
+def _resolve_safe_output_dir(
+    raw_outdir: Optional[str],
+    is_remote: bool,
+    *,
+    is_append: bool = False,
+) -> Optional[str]:
+    """Validate and normalize a web-supplied output directory (or append_outdir)."""
+    from vcf_hci.logging_utils import normalize_output_dir
+
+    default_root = os.path.realpath(os.path.abspath(os.path.expanduser(get_default_output_dir())))
+    clean = str(raw_outdir or "").strip()
+    if not clean:
+        return None if is_append else default_root
+    if _is_unc_path(clean) or _components_escape(clean) or _has_sensitive_component(clean):
+        return None
+    if sys.platform != "win32" and ("\\" in clean or re.match(r"^[A-Za-z]:", clean)):
+        return None
+    if is_remote:
+        candidate = os.path.abspath(os.path.expanduser(clean))
+        resolved = os.path.realpath(candidate)
+        if not _within_directory(resolved, default_root):
+            return None
+        return resolved if is_append else normalize_output_dir(resolved)
+    if not _is_safe_desktop_folder(clean):
+        return None
+    expanded = os.path.abspath(os.path.expanduser(clean))
+    return expanded if is_append else normalize_output_dir(expanded)
 
 
 def _components_escape(path: str) -> bool:
@@ -246,8 +313,11 @@ def _open_folder_in_desktop(folder_path: str, allowed_root: Optional[str] = None
             return True
         if sys.platform == "win32":
             _CREATE_NO_WINDOW = 0x08000000
+            explorer_exe = _windows_system_exe("explorer.exe")
+            if not os.path.isabs(explorer_exe) or not os.path.isfile(explorer_exe):
+                return False
             subprocess.run(
-                ["explorer", os.path.normpath(target)],
+                [explorer_exe, os.path.normpath(target)],
                 check=False,
                 timeout=10,
                 creationflags=_CREATE_NO_WINDOW,

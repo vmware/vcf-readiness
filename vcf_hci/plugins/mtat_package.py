@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import stat
 import tempfile
@@ -17,9 +18,10 @@ import unicodedata
 import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Optional, Sequence
 
 from vcf_hci.logging_utils import sanitize_filename
+from vcf_hci.plugins.mtat.constants import PYVMOMI_FILENAME, PYVMOMI_SHA256
 
 MAX_ZIP_BYTES = 32 * 1024 * 1024
 MAX_FILES = 2000
@@ -88,16 +90,43 @@ def _manifest(raw: bytes) -> dict[str, Any]:
     return doc
 
 
-def inspect_package(data: bytes) -> tuple[dict[str, Any], dict[str, bytes]]:
-    """Validate every archive member and declared byte before any installation."""
+def _read_member_bounded(archive: zipfile.ZipFile, info: zipfile.ZipInfo, budget: list[int]) -> bytes:
+    chunks: list[bytes] = []
+    member_bytes = 0
+    max_ratio_bytes = 200 * max(info.compress_size, 1)
+    with archive.open(info, "r") as stream:
+        while True:
+            chunk = stream.read(65_536)
+            if not chunk:
+                break
+            member_bytes += len(chunk)
+            budget[0] += len(chunk)
+            if member_bytes > MAX_FILE_BYTES or member_bytes > max_ratio_bytes or budget[0] > MAX_TOTAL_BYTES:
+                raise ValueError('Package member size or compression ratio limit exceeded.')
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def inspect_package(
+    data: bytes,
+    *,
+    approved_digests: Optional[Sequence[str]] = None,
+) -> tuple[dict[str, Any], dict[str, bytes]]:
+    """Validate every archive member and streamed byte before any installation."""
     if not data or len(data) > MAX_ZIP_BYTES:
         raise ValueError('Choose an MTAT ZIP no larger than 32 MiB.')
+    archive_digest = hashlib.sha256(data).hexdigest()
+    env_allow = [d.strip().lower() for d in os.environ.get('VCFR_MTAT_APPROVED_SHA256', '').split(',') if d.strip()]
+    allowlist = [str(d).strip().lower() for d in approved_digests if str(d).strip()] if approved_digests is not None else env_allow
+    if allowlist and archive_digest not in allowlist:
+        raise ValueError('MTAT package archive SHA-256 is not in the approved digest list.')
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             infos = archive.infolist()
             if not infos or len(infos) > MAX_FILES:
                 raise ValueError('Package member limit exceeded.')
             total = 0
+            stream_budget = [0]
             seen: set[str] = set()
             spellings: dict[str, str] = {}
             files: dict[str, bytes] = {}
@@ -125,7 +154,7 @@ def inspect_package(data: bytes) -> tuple[dict[str, Any], dict[str, bytes]]:
                     raise ValueError('Duplicate package path.')
                 seen.add(name)
             for info in infos:
-                files[info.filename] = archive.read(info)
+                files[info.filename] = _read_member_bounded(archive, info, stream_budget)
             if 'plugin.json' not in files:
                 raise ValueError('The ZIP has no root plugin.json. Upload a built MTAT plugin, not a developer handoff.')
             doc = _manifest(files.pop('plugin.json'))
@@ -135,6 +164,9 @@ def inspect_package(data: bytes) -> tuple[dict[str, Any], dict[str, bytes]]:
                 raise ValueError('Conflicting package files and directories.')
             if any(hashlib.sha256(raw).hexdigest() != doc['files'][name] for name, raw in files.items()):
                 raise ValueError('Package file hash mismatch.')
+            pinned_whl = f'mtat_py/_vendor/{PYVMOMI_FILENAME}'
+            if pinned_whl in files and hashlib.sha256(files[pinned_whl]).hexdigest() != PYVMOMI_SHA256:
+                raise ValueError('Embedded pyVmomi wheel SHA-256 mismatch.')
             return doc, files
     except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, RuntimeError, NotImplementedError, zlib.error):
         raise ValueError('The upload is not a supported intact MTAT ZIP.') from None
@@ -198,9 +230,16 @@ def discover_packages(root: Path) -> dict[str, Any]:
             'activation': 'embedded', 'package_api': 1}
 
 
-def install_package(data: bytes, root: Path) -> dict[str, Any]:
+def install_package(
+    data: bytes,
+    root: Path,
+    *,
+    approved_digests: Optional[Sequence[str]] = None,
+) -> dict[str, Any]:
     """Install side by side atomically, without importing or executing payloads."""
-    doc, files = inspect_package(data)
+    from vcf_hci.vault.store import _harden_file
+
+    doc, files = inspect_package(data, approved_digests=approved_digests)
     digest = hashlib.sha256(data).hexdigest()
     name = sanitize_filename('mtat-' + doc['version'] + '-' + digest[:16])
     with _LOCK:
@@ -217,12 +256,20 @@ def install_package(data: bytes, root: Path) -> dict[str, Any]:
                 stage = Path(temporary) / sanitize_filename('payload')
                 stage.mkdir(mode=0o700)
                 payload = dict(files, **{'plugin.json': (json.dumps(doc, indent=2, sort_keys=True) + '\n').encode()})
+                root_real = os.path.realpath(str(stage))
                 for relative, content in payload.items():
                     path = stage / relative
+                    real_target = os.path.realpath(str(path))
+                    if not (real_target == root_real or real_target.startswith(root_real + os.sep)):
+                        raise ValueError('Package extraction path escapes staging root.')
                     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                     with path.open('xb') as stream:
                         stream.write(content)
                     path.chmod(0o600)
+                    try:
+                        _harden_file(str(path))
+                    except Exception:
+                        pass
                 _verify_folder(stage)
                 stage.rename(destination)
             already = False

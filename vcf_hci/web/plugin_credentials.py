@@ -54,7 +54,7 @@ def resolve_plugin_credentials(handler: Any, data: dict, kind: str, plugin: str 
     else:
         endpoint_key = "endpoint"
         data.update({endpoint_key: record["endpoint"], "username": record["username"], "password": record["password"]})
-        if kind == "vcenter" and record.get("certificate_pin"):
+        if kind in ("vcenter", "operations") and record.get("certificate_pin"):
             data["certificate_pin"] = record["certificate_pin"]
         if kind == "operations":
             data["auth_source"] = record["auth_source"]

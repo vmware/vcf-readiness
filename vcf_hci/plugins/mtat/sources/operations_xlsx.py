@@ -108,11 +108,36 @@ class OperationsXlsxAdapter:
             raise ValueError("workbook type or upload size is invalid")
         return path
 
+    def _read_zip_member(
+        self,
+        archive: zipfile.ZipFile,
+        name: str,
+        budget: list[int],
+        *,
+        max_bytes: Optional[int] = None,
+    ) -> bytes:
+        cap = max_bytes if max_bytes is not None else limits.MAX_XLSX_UNCOMPRESSED_BYTES
+        chunks: list[bytes] = []
+        member_bytes = 0
+        with archive.open(name, "r") as stream:
+            while True:
+                self._check()
+                chunk = stream.read(65_536)
+                if not chunk:
+                    break
+                member_bytes += len(chunk)
+                budget[0] += len(chunk)
+                if member_bytes > cap or budget[0] > limits.MAX_XLSX_UNCOMPRESSED_BYTES:
+                    raise ValueError("workbook expansion limit exceeded")
+                chunks.append(chunk)
+        return b"".join(chunks)
+
     def _sheets(self, path: Path) -> tuple[list[tuple[str, list[list[str]]]], bool]:
         try:
             with zipfile.ZipFile(path) as archive:
                 names = set()
                 expanded = 0
+                budget = [0]
                 if len(archive.infolist()) > limits.MAX_XLSX_SHEETS * 16 + 256:
                     raise ValueError("workbook ZIP member limit exceeded")
                 for item in archive.infolist():
@@ -130,7 +155,7 @@ class OperationsXlsxAdapter:
                 required = {"[Content_Types].xml", "xl/workbook.xml", "xl/_rels/workbook.xml.rels"}
                 if not required <= names:
                     raise ValueError("workbook structure is incomplete")
-                content = archive.read("[Content_Types].xml")
+                content = self._read_zip_member(archive, "[Content_Types].xml", budget)
                 if b"macroenabled" in content.lower() or b"vbaproject" in content.lower():
                     raise ValueError("macro workbook content is prohibited")
                 content_types = _xml(content)
@@ -140,7 +165,7 @@ class OperationsXlsxAdapter:
                 for name in sorted(names):
                     if not name.endswith(".rels"):
                         continue
-                    root = _xml(archive.read(name))
+                    root = _xml(self._read_zip_member(archive, name, budget))
                     if root.tag != "{" + _PACKAGE + "}Relationships":
                         raise ValueError("malformed workbook relationships")
                     seen_ids = set()
@@ -160,14 +185,14 @@ class OperationsXlsxAdapter:
                             relations[key] = (resolved, rel.get("Type"))
                 shared: list[str] = []
                 if "xl/sharedStrings.xml" in names:
-                    for cell in _xml(archive.read("xl/sharedStrings.xml")).findall("{%s}si" % _MAIN):
+                    for cell in _xml(self._read_zip_member(archive, "xl/sharedStrings.xml", budget)).findall("{%s}si" % _MAIN):
                         value = "".join(t.text or "" for t in cell.iter("{%s}t" % _MAIN))
                         if len(value) > limits.MAX_XLSX_CELL_CHARS or len(shared) >= limits.MAX_XLSX_ROWS * limits.MAX_XLSX_COLUMNS:
                             raise ValueError("workbook shared string limit exceeded")
                         shared.append(value)
                 if sum(name.startswith("xl/worksheets/") and name.endswith(".xml") for name in names) > limits.MAX_XLSX_SHEETS:
                     raise ValueError("workbook sheet limit exceeded")
-                workbook = _xml(archive.read("xl/workbook.xml"))
+                workbook = _xml(self._read_zip_member(archive, "xl/workbook.xml", budget))
                 settings = workbook.find("{%s}workbookPr" % _MAIN)
                 date1904 = settings is not None and settings.get("date1904") in ("1", "true")
                 sheets = workbook.findall("{%s}sheets/{%s}sheet" % (_MAIN, _MAIN))
@@ -183,7 +208,7 @@ class OperationsXlsxAdapter:
                     if kind != _REL + "/worksheet" or target in used:
                         raise ValueError("malformed worksheet relationship")
                     used.add(target)
-                    root = _xml(archive.read(target))
+                    root = _xml(self._read_zip_member(archive, target, budget))
                     if root.tag != "{%s}worksheet" % _MAIN:
                         raise ValueError("malformed worksheet")
                     rows = []

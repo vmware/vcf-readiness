@@ -268,18 +268,19 @@ def url_is_allowed_bmc_target(
 def _redirect_stays_on_request_host(original_url: str, new_url: str) -> bool:
     orig = urllib.parse.urlsplit(original_url)
     dest = urllib.parse.urlsplit(new_url)
-    if not dest.scheme or dest.scheme not in ("https", orig.scheme or "https"):
+    orig_scheme = (orig.scheme or "https").lower()
+    dest_scheme = (dest.scheme or "").lower()
+    if not dest_scheme or dest_scheme not in ("http", "https"):
+        return False
+    if orig_scheme == "https" and dest_scheme != "https":
         return False
     if not dest.hostname or not orig.hostname:
         return False
     if not hosts_equal(dest.hostname, orig.hostname):
         return False
-    if dest.port is None:
-        return True
-    if orig.port is not None:
-        return dest.port == orig.port
-    default_port = 443 if (orig.scheme or "https") == "https" else 80
-    return dest.port == default_port
+    orig_port = orig.port if orig.port is not None else (443 if orig_scheme == "https" else 80)
+    dest_port = dest.port if dest.port is not None else (443 if dest_scheme == "https" else 80)
+    return dest_port == orig_port
 
 
 def _extract_rdn_value(rdn_seq: Any, key_name: str) -> Optional[str]:
@@ -704,11 +705,6 @@ def _direct_proxy_handler() -> urllib.request.ProxyHandler:
     return urllib.request.ProxyHandler({})
 
 
-def _direct_proxy_handler() -> urllib.request.ProxyHandler:
-    """Return a ProxyHandler that ignores HTTP(S)_PROXY for direct BMC access."""
-    return urllib.request.ProxyHandler({})
-
-
 def build_bmc_opener(
     ssl_context: Optional[ssl.SSLContext] = None,
     pinned_thumbprints: Optional[Dict[str, str]] = None,
@@ -1027,7 +1023,10 @@ class StdlibHTTPConnectionPool:
                     resp = conn.getresponse()
                     status = resp.status
                     resp_headers = {k: v for k, v in resp.getheaders()}
-                    raw_body = resp.read()
+                    max_resp_bytes = 32 * 1024 * 1024
+                    raw_body = resp.read(max_resp_bytes + 1)
+                    if len(raw_body) > max_resp_bytes:
+                        raise ValueError("BMC HTTP response exceeds 32 MiB safety limit")
                     elapsed_ms = (time.time() - t_req_start) * 1000
 
                     with self._lock:
@@ -1147,7 +1146,13 @@ def build_ssl_context(
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
     elif exposed and ca_bundle:
-        raise ValueError("Filesystem CA bundle paths are not accepted on an exposed listener.")
+        if isinstance(ca_bundle, str) and ca_bundle.lstrip().startswith("-----BEGIN CERTIFICATE-----"):
+            cadata = ca_bundle.strip()
+            ca_bundle = None
+        else:
+            raise ValueError("Filesystem CA bundle paths are not accepted on an exposed listener.")
+    if not verify_ssl:
+        pass
     elif cadata is not None:
         try:
             ctx = ssl.create_default_context(cadata=cadata)

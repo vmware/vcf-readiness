@@ -19,6 +19,7 @@ from vcf_hci.compat_engine import (
 )
 from vcf_hci.constants import NVME_FW_BASELINES, is_generic_name, is_unfriendly_nic_name
 from vcf_hci.hcl import lookup_unique_hcl_device
+from vcf_hci.report.firmware_readiness import safe_bcg_url
 from vcf_hci.report.fleet.escape import _xe
 
 _DASH = "—"
@@ -371,7 +372,7 @@ def _nic_name_link(n: dict, json_hcl: Optional[dict] = None) -> str:
         bcg_vsan_nic = BCGLinkGenerator.device_detail(str(n["product_id"]).strip(), "rdmanic")
 
     name = clean_oem_adapter_title(name, host_mfg=str(n.get("manufacturer") or ""), adapter_mfg=str(n.get("manufacturer") or ""), part_number=pn_val)
-    bcg_url = bcg_nic or bcg_vsan_nic or BCGLinkGenerator.io_device(name)
+    bcg_url = safe_bcg_url(bcg_nic) or safe_bcg_url(bcg_vsan_nic) or BCGLinkGenerator.io_device(name)
     if bcg_url:
-        return f"<a href='{_xe(bcg_url)}' target='_blank' class='btn-link' style='color:var(--primary,#3b82f6);text-decoration:none;font-weight:600' title='Open in Broadcom Compatibility Guide'>{_xe(name)} ↗</a>"
+        return f"<a href='{_xe(bcg_url)}' target='_blank' rel='noopener noreferrer' class='btn-link' style='color:var(--primary,#3b82f6);text-decoration:none;font-weight:600' title='Open in Broadcom Compatibility Guide'>{_xe(name)} ↗</a>"
     return f"<strong>{_xe(name)}</strong>"

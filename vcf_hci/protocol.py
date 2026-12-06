@@ -42,8 +42,19 @@ def _redfish_probe(
     ctx = ssl_context or build_ssl_context(verify_ssl=verify_ssl, ca_bundle=ca_bundle)
     is_mocked = not hasattr(urllib.request.urlopen, "__code__") or "Mock" in type(urllib.request.urlopen).__name__ or hasattr(urllib.request.urlopen, "mock")
     opener = build_bmc_opener(ssl_context=ctx, pinned_thumbprints=pinned_thumbprints)
-    schemes = ("https", "http") if port == 443 else ("http", "https")
+    require_tls = bool(verify_ssl or ca_bundle or pinned_thumbprints)
+    if port == 443:
+        schemes: tuple = ("https",)
+    elif port == 80:
+        if require_tls:
+            return False
+        schemes = ("http",)
+    elif require_tls:
+        schemes = ("https",)
+    else:
+        schemes = ("http", "https")
     port_suffix = f":{port}" if port not in (443, 80) else ""
+    max_probe_bytes = 2 * 1024 * 1024
     for scheme in schemes:
         url = f"{scheme}://{host}{port_suffix}/redfish/v1"
         for attempt in range(max_retries + 1):
@@ -54,7 +65,9 @@ def _redfish_probe(
             try:
                 resp_cm = urllib.request.urlopen(req, timeout=cur_timeout, context=ctx) if is_mocked else opener.open(req, timeout=cur_timeout)
                 with resp_cm as r:
-                    raw = r.read()
+                    raw = r.read(max_probe_bytes + 1)
+                    if len(raw) > max_probe_bytes:
+                        return False
                     data = json.loads(raw.decode("utf-8", errors="replace"))
                     if data.get("RedfishVersion") or data.get("v1") or "redfish" in str(data.get("@odata.type", "")).lower():
                         return True
@@ -217,6 +230,7 @@ def detect_management_protocol(
     enable_dash: bool = False,
     return_diagnostics: bool = False,
     pinned_thumbprints: Optional[Dict[str, str]] = None,
+    allow_insecure_http: bool = False,
 ) -> tuple:
     """Probe a host and return (protocol, port) for the first reachable interface.
 
@@ -255,7 +269,9 @@ def detect_management_protocol(
         return ("none", 0, diagnostics) if return_diagnostics else ("none", 0)
 
     # --- Redfish (BMC / enterprise) ---
-    for port in (443, 80):
+    require_tls = bool(verify_ssl or ca_bundle or pinned_thumbprints) and not allow_insecure_http
+    redfish_ports = (443,) if require_tls else (443, 80)
+    for port in redfish_ports:
         if open_ports.get(port):
             if _redfish_probe(
                 host,
@@ -274,7 +290,8 @@ def detect_management_protocol(
         diagnostics["probe_timeout"] = True
 
     # --- Intel vPro / AMT ---
-    for port in (16993, 16992):
+    amt_ports = (16993,) if require_tls else (16993, 16992)
+    for port in amt_ports:
         if open_ports.get(port):
             if _wsman_identify_probe(
                 host,
@@ -302,7 +319,7 @@ def detect_management_protocol(
                 return ("dash", 624, diagnostics) if return_diagnostics else ("dash", 624)
 
         # Port 623: DASH or IPMI? Disambiguate with WS-Man Identify
-        if open_ports.get(623):
+        if open_ports.get(623) and not require_tls:
             if _wsman_identify_probe(
                 host,
                 623,

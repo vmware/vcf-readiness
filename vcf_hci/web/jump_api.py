@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional
 from vcf_hci.logging_utils import is_cloud_metadata_target
 from vcf_hci.vault.jump_hosts import public_jump_host
 from vcf_hci.vault.store import VaultError
+from vcf_hci.web import vault_session
 
 logger = logging.getLogger("vcf_assess")
 
@@ -77,10 +78,10 @@ class JumpApiMixin(_ApiMixinBase):
     def _api_jump_hosts_list(self) -> None:
         if not self._vault_guard():
             return
-        vault = self._vault_or_423()
-        if vault is None:
+        hosts = vault_session.with_vault(lambda vault: vault.list_jump_hosts())
+        if hosts is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
             return
-        hosts = vault.list_jump_hosts()
         for row in hosts:
             jid = row.get("id")
             if jid and jid in _JUMP_TEST_CACHE:
@@ -90,63 +91,70 @@ class JumpApiMixin(_ApiMixinBase):
     def _api_jump_hosts_save(self) -> None:
         if not self._vault_guard():
             return
-        vault = self._vault_or_423()
-        if vault is None:
-            return
         body = self._read_json_body()
-        # Merge with existing record on partial update; blank password/key keeps stored secret.
-        existing = vault.get_jump_host(str(body.get("id") or "")) if body.get("id") else None
-        if existing:
-            merged = dict(existing)
-            for k, v in body.items():
-                if k in ("password", "private_key") and not v:
-                    continue
-                if k == "host_key" and not v and ("host" not in body or body["host"] == existing.get("host")):
-                    continue
-                merged[k] = v
-            if "host_key" in body and "host_key_fingerprint" not in body:
-                merged.pop("host_key_fingerprint", None)
-                merged.pop("host_key_type", None)
-            body = merged
-        else:
-            if not body.get("password") and body.get("auth_type") == "password":
-                body["password"] = ""
-            if not body.get("private_key") and body.get("auth_type", "key") == "key":
-                body["private_key"] = ""
-        host = str(body.get("host") or "").strip()
-        if host and is_cloud_metadata_target(host):
-            self._send_json({"ok": False, "error": f"Target '{host}' is a prohibited cloud metadata endpoint."}, 400)
+
+        def _op(vault):
+            # Merge with existing record on partial update; blank password/key keeps stored secret.
+            payload = body
+            existing = vault.get_jump_host(str(payload.get("id") or "")) if payload.get("id") else None
+            if existing:
+                merged = dict(existing)
+                for k, v in payload.items():
+                    if k in ("password", "private_key") and not v:
+                        continue
+                    if k == "host_key" and not v and ("host" not in payload or payload["host"] == existing.get("host")):
+                        continue
+                    merged[k] = v
+                if "host_key" in payload and "host_key_fingerprint" not in payload:
+                    merged.pop("host_key_fingerprint", None)
+                    merged.pop("host_key_type", None)
+                payload = merged
+            else:
+                if not payload.get("password") and payload.get("auth_type") == "password":
+                    payload["password"] = ""
+                if not payload.get("private_key") and payload.get("auth_type", "key") == "key":
+                    payload["private_key"] = ""
+            host = str(payload.get("host") or "").strip()
+            if host and is_cloud_metadata_target(host):
+                return 400, {"ok": False, "error": f"Target '{host}' is a prohibited cloud metadata endpoint."}
+            try:
+                jump_id = vault.set_jump_host(payload)
+                vault.save()
+                _JUMP_TEST_CACHE.pop(jump_id, None)
+            except VaultError as exc:
+                return 400, {"ok": False, "error": str(exc)}
+            saved = vault.get_jump_host(jump_id) or {}
+            return 200, {"ok": True, "jump_host": public_jump_host(saved)}
+
+        res = vault_session.with_vault(_op)
+        if res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
             return
-        try:
-            jump_id = vault.set_jump_host(body)
-            vault.save()
-            _JUMP_TEST_CACHE.pop(jump_id, None)
-        except VaultError as exc:
-            self._send_json({"ok": False, "error": str(exc)}, 400)
-            return
-        saved = vault.get_jump_host(jump_id) or {}
-        self._send_json({"ok": True, "jump_host": public_jump_host(saved)})
+        status, data = res
+        self._send_json(data, status)
 
     def _api_jump_hosts_remove(self) -> None:
         if not self._vault_guard():
             return
-        vault = self._vault_or_423()
-        if vault is None:
-            return
         body = self._read_json_body()
         jump_id = str(body.get("id") or "")
-        if not vault.remove_jump_host(jump_id):
-            self._send_json({"ok": False, "error": "jump host not found"}, 404)
+
+        def _op(vault):
+            if not vault.remove_jump_host(jump_id):
+                return 404, {"ok": False, "error": "jump host not found"}
+            vault.save()
+            _JUMP_TEST_CACHE.pop(jump_id, None)
+            return 200, {"ok": True, "removed": jump_id}
+
+        res = vault_session.with_vault(_op)
+        if res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
             return
-        vault.save()
-        _JUMP_TEST_CACHE.pop(jump_id, None)
-        self._send_json({"ok": True, "removed": jump_id})
+        status, data = res
+        self._send_json(data, status)
 
     def _api_jump_hosts_subnets(self) -> None:
         if not self._vault_guard():
-            return
-        vault = self._vault_or_423()
-        if vault is None:
             return
         body = self._read_json_body()
         jump_id = str(body.get("id") or "").strip()
@@ -158,29 +166,40 @@ class JumpApiMixin(_ApiMixinBase):
         if action not in ("replace", "add", "remove"):
             self._send_json({"ok": False, "error": "action must be 'replace', 'add', or 'remove'"}, 400)
             return
-        try:
-            vault.update_jump_host_subnets(jump_id, subnets, mode=action)
-            vault.save()
-        except VaultError as exc:
-            status = 404 if "not found" in str(exc).lower() else 400
-            self._send_json({"ok": False, "error": str(exc)}, status)
+
+        def _op(vault):
+            try:
+                vault.update_jump_host_subnets(jump_id, subnets, mode=action)
+                vault.save()
+            except VaultError as exc:
+                status = 404 if "not found" in str(exc).lower() else 400
+                return status, {"ok": False, "error": str(exc)}
+            saved = vault.get_jump_host(jump_id) or {}
+            return 200, {"ok": True, "jump_host": public_jump_host(saved)}
+
+        res = vault_session.with_vault(_op)
+        if res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
             return
-        saved = vault.get_jump_host(jump_id) or {}
-        self._send_json({"ok": True, "jump_host": public_jump_host(saved)})
+        status, data = res
+        self._send_json(data, status)
 
     def _api_jump_hosts_test(self) -> None:
         if not self._vault_guard():
             return
-        vault = self._vault_or_423()
-        if vault is None:
-            return
         body = self._read_json_body()
         jump_id = str(body.get("id") or "").strip()
 
-        # Support both saved jump host testing and transient form testing
-        profile = None
-        if jump_id and vault.get_jump_host(jump_id):
-            profile = dict(vault.get_jump_host(jump_id) or {})
+        def _read_profile(vault):
+            existing = vault.get_jump_host(jump_id) if jump_id else None
+            return dict(existing) if existing else False
+
+        profile_res = vault_session.with_vault(_read_profile)
+        if profile_res is None:
+            self._send_json({"ok": False, "error": "Vault is locked", "locked": True}, 423)
+            return
+        profile = profile_res if isinstance(profile_res, dict) else None
+        if profile is not None:
             if body.get("password"):
                 profile["password"] = body["password"]
             if body.get("private_key"):

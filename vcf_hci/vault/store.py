@@ -39,9 +39,9 @@ import json
 import logging
 import os
 import re
-import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -176,21 +176,35 @@ def _is_ip(s: str) -> bool:
 # ---------------------------------------------------------------------------
 # File hardening helpers (no dependency on vcf_hci.web)
 # ---------------------------------------------------------------------------
+def _windows_system_exe(exe_name: str) -> str:
+    """Resolve an immutable Windows System32 executable path when available."""
+    sysroot = os.environ.get("SYSTEMROOT") or os.environ.get("WINDIR") or r"C:\Windows"
+    candidate = os.path.join(sysroot, "System32", exe_name)
+    return candidate if os.path.isfile(candidate) else ""
+
+
 def _windows_current_principal() -> str:
-    """Return ``*<SID>`` for the current Windows user when resolvable, else ``USERNAME``."""
+    """Return ``*<SID>`` for the current Windows user; fail closed when unresolvable."""
+    whoami_exe = _windows_system_exe("whoami.exe")
+    if not whoami_exe or not os.path.isabs(whoami_exe):
+        return ""
+    run_kwargs: Dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "timeout": 5,
+        "creationflags": 0x08000000,
+    }
+    if whoami_exe and os.path.isabs(whoami_exe):
+        run_kwargs["executable"] = whoami_exe
     try:
-        res = subprocess.run(
-            ["whoami", "/user", "/fo", "csv", "/nh"],
-            capture_output=True, text=True, timeout=5,
-            creationflags=0x08000000,
-        )
+        res = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], **run_kwargs)
         if res.returncode == 0:
             parts = [p.strip().strip('"') for p in res.stdout.strip().split(",")]
             if len(parts) >= 2 and parts[1].startswith("S-1-"):
                 return "*" + parts[1]
     except Exception:
         pass
-    return os.environ.get("USERNAME", "")
+    return ""
 
 
 def _harden_file(path: str) -> bool:
@@ -201,23 +215,59 @@ def _harden_file(path: str) -> bool:
         pass
     if sys.platform != "win32":
         return True
-    icacls = shutil.which("icacls")
+    icacls = _windows_system_exe("icacls.exe")
     principal = _windows_current_principal()
-    if not icacls or not principal:
+    if not icacls or not os.path.isabs(icacls) or not principal:
         return False
     remove_sids = [
-        sid for sid in ("*S-1-5-32-544", "*S-1-5-18", "*S-1-5-11", "*S-1-1-0")
+        sid for sid in ("*S-1-5-32-544", "*S-1-5-32-545", "*S-1-5-18", "*S-1-5-11", "*S-1-1-0")
         if sid.lower() != principal.lower()
     ]
     cmd = ["icacls", path, "/inheritance:r", "/grant:r", f"{principal}:(R,W)"]
     if remove_sids:
         cmd.extend(["/remove:g", *remove_sids])
+    run_kwargs: Dict[str, Any] = {
+        "capture_output": True,
+        "timeout": 5,
+        "creationflags": 0x08000000,
+    }
+    if os.path.isabs(icacls):
+        run_kwargs["executable"] = icacls
     try:
-        result = subprocess.run(
-            cmd,
-            capture_output=True, timeout=5,
-            creationflags=0x08000000,
-        )
+        result = subprocess.run(cmd, **run_kwargs)
+    except Exception:
+        return False
+    return result.returncode == 0
+
+
+def _harden_directory(directory: str) -> bool:
+    """Owner-only permissions for sensitive storage directories."""
+    try:
+        os.chmod(directory, 0o700)
+    except Exception:
+        pass
+    if sys.platform != "win32":
+        return True
+    icacls = _windows_system_exe("icacls.exe")
+    principal = _windows_current_principal()
+    if not icacls or not os.path.isabs(icacls) or not principal:
+        return False
+    remove_sids = [
+        sid for sid in ("*S-1-5-32-544", "*S-1-5-32-545", "*S-1-5-18", "*S-1-5-11", "*S-1-1-0")
+        if sid.lower() != principal.lower()
+    ]
+    cmd = ["icacls", directory, "/inheritance:r", "/grant:r", f"{principal}:(OI)(CI)F"]
+    if remove_sids:
+        cmd.extend(["/remove:g", *remove_sids])
+    run_kwargs: Dict[str, Any] = {
+        "capture_output": True,
+        "timeout": 5,
+        "creationflags": 0x08000000,
+    }
+    if os.path.isabs(icacls):
+        run_kwargs["executable"] = icacls
+    try:
+        result = subprocess.run(cmd, **run_kwargs)
     except Exception:
         return False
     return result.returncode == 0
@@ -226,12 +276,13 @@ def _harden_file(path: str) -> bool:
 def _atomic_write_private(path: str, data: bytes) -> None:
     directory = os.path.dirname(os.path.abspath(path)) or "."
     os.makedirs(directory, mode=0o700, exist_ok=True)
-    try:
-        os.chmod(directory, 0o700)
-    except Exception:
-        pass
-    tmp_path = os.path.join(directory, ".%s.%d.tmp" % (os.path.basename(path), os.getpid()))
-    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    if not _harden_directory(directory):
+        raise VaultError("could not restrict vault directory to the current user")
+    fd, tmp_path = tempfile.mkstemp(
+        prefix=".%s." % os.path.basename(path),
+        suffix=".tmp",
+        dir=directory,
+    )
     owned = True
     try:
         if not _harden_file(tmp_path):
@@ -256,8 +307,8 @@ def _atomic_write_private(path: str, data: bytes) -> None:
         except Exception:
             pass
         raise
-    # The temp inode is already owner-only. replace keeps that DACL.
-    _harden_file(path)
+    if not _harden_file(path):
+        raise VaultError("could not restrict vault file to the current user")
 
 
 def _b64e(b: bytes) -> str:

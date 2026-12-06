@@ -4,6 +4,7 @@ VCF Readiness Tool — vSAN HCL JSON and CSV loaders.
 import csv
 import glob
 import gzip
+import io
 import json
 import logging
 import os
@@ -24,6 +25,41 @@ _HCL_CACHE_LOCK = threading.Lock()
 _HCL_JSON_CACHE: Dict[str, Tuple[float, dict]] = {}
 _CSV_DB_CACHE: Dict[str, Tuple[float, dict]] = {}
 _IO_NICS_CACHE: Dict[str, Tuple[float, dict]] = {}
+
+
+_MAX_HCL_BYTES = 128 * 1024 * 1024
+
+
+def _read_stream_bounded(stream, limit: int = _MAX_HCL_BYTES) -> bytes:
+    chunks = []
+    total = 0
+    while True:
+        chunk = stream.read(65_536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise ValueError(f"HCL payload exceeds maximum {limit} bytes")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _decompress_gzip_bounded(raw: bytes, limit: int = _MAX_HCL_BYTES) -> bytes:
+    with gzip.GzipFile(fileobj=io.BytesIO(raw), mode="rb") as gz:
+        return _read_stream_bounded(gz, limit=limit)
+
+
+def _validate_vcglink(raw_url: str) -> str:
+    url = str(raw_url or "").strip()
+    if not url or any(ord(c) < 32 for c in url):
+        return ""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() != "https" or not parsed.hostname or parsed.username or parsed.password:
+        return ""
+    return url
 
 
 def clear_hcl_caches() -> None:
@@ -211,7 +247,8 @@ def sanitize_hcl_entry(raw_entry: dict) -> dict:
     model_code = str(raw_entry.get("productid") or raw_entry.get("productId") or "").strip()
     part_number = str(raw_entry.get("partnumber") or raw_entry.get("partNumber") or "").strip()
     hcl_program = str(raw_entry.get("hcl_program") or raw_entry.get("category") or raw_entry.get("program") or "").strip().lower()
-    vcglink = str(raw_entry.get("vcglink") or raw_entry.get("vcgLink") or raw_entry.get("link") or "").strip()
+    raw_vcglink = str(raw_entry.get("vcglink") or raw_entry.get("vcgLink") or raw_entry.get("link") or "").strip()
+    vcglink = _validate_vcglink(raw_vcglink)
 
     if "program=" in vcglink:
         parsed = urllib.parse.urlparse(vcglink)
@@ -312,12 +349,13 @@ def load_vsan_hcl_json(local_path: Optional[str] = None, refresh_live: bool = Fa
                 req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"})
                 ctx = ssl.create_default_context()
                 with urllib.request.urlopen(req, context=ctx, timeout=12) as r:
-                    raw = r.read()
+                    raw = _read_stream_bounded(r)
                     if raw.startswith(b"\x1f\x8b"):
                         try:
-                            raw = gzip.decompress(raw)
+                            raw = _decompress_gzip_bounded(raw)
                         except Exception as ge:
                             logger.debug(f"gzip.decompress error on {url}: {ge}")
+                            raise
                     data_payload = json.loads(raw.decode("utf-8"))
                     with open(resolved_path, "wb") as f:
                         f.write(raw)
@@ -329,12 +367,13 @@ def load_vsan_hcl_json(local_path: Optional[str] = None, refresh_live: bool = Fa
     if not data_payload and os.path.exists(resolved_path):
         try:
             with open(resolved_path, "rb") as f:
-                raw_bytes = f.read()
+                raw_bytes = _read_stream_bounded(f)
                 if raw_bytes.startswith(b"\x1f\x8b"):
                     try:
-                        raw_bytes = gzip.decompress(raw_bytes)
+                        raw_bytes = _decompress_gzip_bounded(raw_bytes)
                     except Exception as ge:
                         logger.debug(f"gzip.decompress error reading {resolved_path}: {ge}")
+                        raise
                 data_payload = json.loads(raw_bytes.decode("utf-8"))
         except Exception:
             pass
@@ -1054,12 +1093,12 @@ def get_hcl_cache_status(local_path: Optional[str] = None) -> dict:
 
     try:
         with open(local_path, "rb") as f:
-            raw_bytes = f.read()
+            raw_bytes = _read_stream_bounded(f)
             if raw_bytes.startswith(b"\x1f\x8b"):
                 try:
-                    raw_bytes = gzip.decompress(raw_bytes)
+                    raw_bytes = _decompress_gzip_bounded(raw_bytes)
                 except Exception:
-                    pass
+                    return None
             payload = json.loads(raw_bytes.decode("utf-8"))
             upstream_updated_time = payload.get("jsonUpdatedTime")
             upstream_timestamp = payload.get("timestamp")

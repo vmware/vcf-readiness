@@ -32,6 +32,20 @@ _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 _SAFE_NUMERIC_RE = re.compile(r"^-?\d+(?:\.\d+)?\Z")
 
 
+def _neutralize_formula_lines(text: str) -> str:
+    """Prefix CSV formula triggers including leading-whitespace or embedded-newline lines."""
+    if _SAFE_NUMERIC_RE.match(text):
+        return text
+    stripped = text.lstrip(" \t\r\n")
+    if text[0] in _CSV_FORMULA_PREFIXES or (stripped and stripped[0] in _CSV_FORMULA_PREFIXES):
+        return "'" + text
+    for line in re.split(r"[\r\n]+", text):
+        line_stripped = line.lstrip(" \t")
+        if line_stripped and line_stripped[0] in _CSV_FORMULA_PREFIXES:
+            return "'" + text
+    return text
+
+
 def sanitize_csv_cell(value: Any) -> Any:
     """Neutralize CSV formula injection while preserving legitimate numeric values."""
     if value is None or isinstance(value, (bool, int, float)):
@@ -39,9 +53,7 @@ def sanitize_csv_cell(value: Any) -> Any:
     text = str(value)
     if not text:
         return text
-    if text[0] in _CSV_FORMULA_PREFIXES and not _SAFE_NUMERIC_RE.match(text):
-        return "'" + text
-    return text
+    return _neutralize_formula_lines(text)
 
 
 def _write_csv_row(writer: Any, row: List[Any]) -> None:
@@ -414,26 +426,16 @@ def export_all_csvs(
     if obfuscated:
         _salt = os.urandom(16).hex()
         if results:
-            import re
-
             from vcf_hci.obfuscation import obfuscate_host_data
-            _needs_obf = any(
-                not r.get("obfuscated") and not re.match(r"^Host-\d+$", str((r.get("system") or {}).get("hostname", "")))
-                for r in results
-            )
+            _needs_obf = any(not r.get("obfuscated") for r in results)
             if _needs_obf:
                 results = [
-                    obfuscate_host_data(r, f"Host-{i+1}", _salt) if (not r.get("obfuscated") and not re.match(r"^Host-\d+$", str((r.get("system") or {}).get("hostname", "")))) else r
+                    obfuscate_host_data(r, f"Host-{i+1}", _salt) if not r.get("obfuscated") else r
                     for i, r in enumerate(results)
                 ]
         if failed_hosts:
-            import re
-
             from vcf_hci.obfuscation import obfuscate_failed_hosts
-            _needs_fh_obf = any(
-                not re.match(r"^Host-\d+$", str(fh.get("hostname", "")))
-                for fh in failed_hosts
-            )
+            _needs_fh_obf = any(not fh.get("obfuscated") for fh in failed_hosts)
             if _needs_fh_obf:
                 failed_hosts = obfuscate_failed_hosts(failed_hosts, salt=_salt, start_idx=len(results) + 1)
 

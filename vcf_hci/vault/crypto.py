@@ -29,6 +29,7 @@ import struct
 from typing import Optional, Tuple
 
 PBKDF2_ITERATIONS = 600_000
+MAX_PBKDF2_ITERATIONS = 5_000_000
 SALT_LEN = 16
 NONCE_LEN = 16
 KEY_LEN = 32
@@ -96,8 +97,12 @@ def derive_master_key(passphrase: str, salt: bytes, iterations: int = PBKDF2_ITE
         raise VaultCryptoError("passphrase must be a str")
     if len(salt) < 8:
         raise VaultCryptoError("salt too short")
+    if isinstance(iterations, bool) or not isinstance(iterations, int):
+        raise VaultCryptoError("iteration count must be an int")
     if iterations < 100_000:
         raise VaultCryptoError("iteration count below safety floor")
+    if iterations > MAX_PBKDF2_ITERATIONS:
+        raise VaultCryptoError("iteration count exceeds safety ceiling")
     return hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, iterations, dklen=KEY_LEN)
 
 

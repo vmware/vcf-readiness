@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Any, Callable, Mapping, Optional
 from urllib.parse import urlsplit
 
+from vcf_hci.logging_utils import is_cloud_metadata_target
 from vcf_hci.plugins.mtat import limits, vendor
 from vcf_hci.plugins.mtat.assess import assess
 from vcf_hci.plugins.mtat.constants import (
@@ -132,6 +133,8 @@ class VcenterAdapter:
         if request.source_kind != self.kind:
             raise ValueError("incorrect source kind")
         host, port = _connection_target(request.endpoint)
+        if is_cloud_metadata_target(host):
+            raise ValueError("vCenter endpoint is a prohibited cloud metadata address")
         pinned_context = PinnedContext(request.certificate_pin) if request.certificate_pin else None
         self._deadline = time.monotonic() + limits.JOB_TIMEOUT_SECONDS
         self._samples = 0

@@ -1,6 +1,7 @@
 """
 BMC and Drive Firmware & Driver evaluation for VCF 9.1.
 """
+import html
 import re
 from typing import Any, Optional
 
@@ -206,16 +207,19 @@ def evaluate_driver_firmware_recommendation(
         cmp_rec = _compare_fw_versions(fw_installed, rec_fw)
         if cmp_min < 0:
             fw_status = "outdated"
-            fw_badge = f"<span class='badge danger'>\U0001f534 FW Outdated ({fw_installed} &lt; {target_min})</span>"
+            fw_badge = f"<span class='badge danger'>\U0001f534 FW Outdated ({html.escape(fw_installed)} &lt; {html.escape(str(target_min))})</span>"
         elif cmp_rec < 0:
             fw_status = "update_available"
-            fw_badge = f"<span class='badge success'>\U0001f7e2 FW Certified ({fw_installed})</span> <span style='font-size:.75rem;color:#ca8a04;font-weight:600'>(Newer available → {rec_fw})</span>"
+            fw_badge = (
+                f"<span class='badge success'>\U0001f7e2 FW Certified ({html.escape(fw_installed)})</span> "
+                f"<span style='font-size:.75rem;color:#ca8a04;font-weight:600'>(Newer available → {html.escape(str(rec_fw))})</span>"
+            )
         else:
             fw_status = "current"
-            fw_badge = f"<span class='badge success'>\U0001f7e2 FW Certified ({fw_installed})</span>"
+            fw_badge = f"<span class='badge success'>\U0001f7e2 FW Certified ({html.escape(fw_installed)})</span>"
 
     if rec_driver:
-        driver_badge = f"<span class='badge info'>Recommended Driver: <code>{rec_driver}</code></span>"
+        driver_badge = f"<span class='badge info'>Recommended Driver: <code>{html.escape(str(rec_driver))}</code></span>"
     else:
         driver_badge = "<span class='badge info'>Inbox/Default Driver</span>"
 
@@ -348,18 +352,18 @@ def evaluate_drive_fw(
                 cmp_rec = _compare_fw_versions(fw, str(rec_fw)) if rec_fw else 0
                 if cmp_min < 0:
                     return (
-                        f"<code style='color:var(--danger);font-weight:600'>{fw}</code>"
-                        f"<br><span style='font-size:.72rem;color:var(--danger)'>✗ Outdated — min certified: {target_min}</span>"
+                        f"<code style='color:var(--danger);font-weight:600'>{html.escape(str(fw))}</code>"
+                        f"<br><span style='font-size:.72rem;color:var(--danger)'>✗ Outdated — min certified: {html.escape(str(target_min))}</span>"
                     )
                 elif cmp_rec < 0:
                     return (
-                        f"<code style='color:var(--success);font-weight:600'>{fw}</code>"
+                        f"<code style='color:var(--success);font-weight:600'>{html.escape(str(fw))}</code>"
                         f"<br><span style='font-size:.72rem;color:var(--success)'>✓ Certified</span> "
-                        f"<span style='font-size:.72rem;color:#ca8a04;font-weight:600'>(Newer available → {rec_fw})</span>"
+                        f"<span style='font-size:.72rem;color:#ca8a04;font-weight:600'>(Newer available → {html.escape(str(rec_fw))})</span>"
                     )
                 else:
                     return (
-                        f"<code style='color:var(--success);font-weight:600'>{fw}</code>"
+                        f"<code style='color:var(--success);font-weight:600'>{html.escape(str(fw))}</code>"
                         f"<br><span style='font-size:.72rem;color:var(--success)'>✓ Certified &amp; Current</span>"
                     )
 
@@ -369,22 +373,22 @@ def evaluate_drive_fw(
         None,
     )
     if not baseline:
-        return f"<code>{fw}</code>"
+        return f"<code>{html.escape(str(fw))}</code>"
     latest  = str(baseline.get("latest") or "").upper()
     min_rec = str(baseline.get("min_recommended") or "").upper()
     fw_up   = str(fw or "").upper()
     if fw_up >= latest:
         return (
-            f"<code style='color:var(--success);font-weight:600'>{fw}</code>"
-            f"<br><span style='font-size:.72rem;color:var(--success)'>✓ Certified ({latest})</span>"
+            f"<code style='color:var(--success);font-weight:600'>{html.escape(str(fw))}</code>"
+            f"<br><span style='font-size:.72rem;color:var(--success)'>✓ Certified ({html.escape(latest)})</span>"
         )
     if fw_up >= min_rec:
         return (
-            f"<code style='color:var(--success);font-weight:600'>{fw}</code>"
+            f"<code style='color:var(--success);font-weight:600'>{html.escape(str(fw))}</code>"
             f"<br><span style='font-size:.72rem;color:var(--success)'>✓ Certified</span> "
-            f"<span style='font-size:.72rem;color:#ca8a04;font-weight:600'>(Newer available → {latest})</span>"
+            f"<span style='font-size:.72rem;color:#ca8a04;font-weight:600'>(Newer available → {html.escape(latest)})</span>"
         )
     return (
-        f"<code style='color:var(--danger);font-weight:600'>{fw}</code>"
-        f"<br><span style='font-size:.72rem;color:var(--danger)'>✗ Outdated — latest: {latest}</span>"
+        f"<code style='color:var(--danger);font-weight:600'>{html.escape(str(fw))}</code>"
+        f"<br><span style='font-size:.72rem;color:var(--danger)'>✗ Outdated — latest: {html.escape(latest)}</span>"
     )
