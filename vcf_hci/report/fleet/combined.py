@@ -41,6 +41,7 @@ def _generate_combined_html(
     vinv_report: Optional[Any] = None,
     mtat_html: Optional[str] = None,
     source_results: Optional[list] = None,
+    has_obfuscated_companion: bool = True,
 ) -> str:
     """Generate a single combined tabbed HTML report containing all host reports.
 
@@ -66,7 +67,10 @@ def _generate_combined_html(
     mode = embed_mode or ("inline" if n_hosts <= COMBINED_HTML_DEFAULT_MAX_HOSTS else "sidecar")
     host_html_list = load_inline_host_reports(all_results, report_paths, outdir, obfuscated) if mode == "inline" else []
     summary_kwargs = {"vinv_report": vinv_report} if vinv_report is not None else {}
-    summary_tab = build_combined_summary(all_results, obfuscated, _page_salt, json_hcl=json_hcl, **summary_kwargs)
+    summary_tab = build_combined_summary(
+        all_results, obfuscated, _page_salt, json_hcl=json_hcl,
+        has_obfuscated_companion=has_obfuscated_companion, **summary_kwargs,
+    )
     sibling_xlsx = select_sibling_workbook(mode, outdir, obfuscated)
     inv_rows = build_host_decision_rows(all_results)
     inventory_tab = build_detailed_inventory_html(

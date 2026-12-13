@@ -4,6 +4,22 @@ from vcf_hci.web.plugin_credential_html import service_picker
 
 VDT_NAV = '<a href="#plugins" data-section-link="plugins">Plugins</a>'
 
+LAB_INSTALLER_CARD = '''
+<div class="card"><div class="card-body">
+  <h2>Lab-Installer</h2>
+  <p>Import a separately distributed Lab-Installer plugin ZIP. The ZIP supplies its entire application, including its own web pages and runtime.</p>
+  <details>
+    <summary>ZIP package requirements</summary>
+    <p>Include a root <code>plugin.json</code> using schema <code>vcfr-lab-installer/1</code>, with <code>version</code>, <code>runtime_entrypoint</code>, <code>ui_entrypoint</code>, and <code>managed_system_access</code> (<code>read-only</code> or <code>read-write</code>). Include the declared files, <code>README.md</code> with setup and launch instructions, and <code>LICENSE.md</code>.</p>
+  </details>
+  <label class="clr-control-label" for="labInstallerZip">Lab-Installer plugin ZIP</label>
+  <input class="clr-input" id="labInstallerZip" type="file" accept=".zip,application/zip" aria-describedby="labInstallerHelp" disabled>
+  <p id="labInstallerHelp">Up to 32 MiB. Import saves the ZIP. Verify the publisher’s checksum or signature and follow the package README to start Lab-Installer separately. Lab-Installer manages its own credentials and approvals for any infrastructure changes.</p>
+  <button class="btn btn-outline" id="labInstallerImport" type="button" disabled>Upload ZIP</button>
+  <p id="labInstallerStatus" role="status" style="overflow-wrap:anywhere"></p>
+</div></div>
+'''
+
 PUBLIC_PLUGINS_PANEL = '''
 <section id="plugins" data-app-section aria-labelledby="pluginsHeading" hidden>
   <h1 id="pluginsHeading" class="section-heading" tabindex="-1">Plugins</h1>
@@ -12,7 +28,9 @@ PUBLIC_PLUGINS_PANEL = '''
     <h2>VDT</h2><p id="vdtLandingState" class="plugin-state">Checking package availability</p>
     <p>Install Broadcom VDT ZIP packages, collect reviewed appliance checks, or import an existing export.</p>
     <a class="btn btn-outline" href="#vdt-plugin" data-section-link="vdt-plugin">Open VDT</a>
-  </div></div></div>
+  </div></div>
+''' + LAB_INSTALLER_CARD + '''
+  </div>
 </section>
 '''
 

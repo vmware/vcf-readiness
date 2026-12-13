@@ -289,6 +289,7 @@ _MUTATING_METHODS = frozenset({"POST", "PUT", "DELETE", "PATCH"})
 _BINARY_UPLOAD_PATHS = frozenset({
     "/api/plugins/vdt/install",
     "/api/plugins/mtat/install",
+    "/api/plugins/lab-installer/import",
     "/api/import-summary-file",
     "/api/import-hcl",
     "/api/plugins/vinv/import",
@@ -1039,6 +1040,8 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
             self._api_vdt_install()
         elif path == "/api/plugins/mtat/install":
             self._api_mtat_install()
+        elif path == "/api/plugins/lab-installer/import":
+            self._api_lab_installer_import()
         elif path.startswith("/api/plugins/mtat/upstream/"):
             self._api_mtat_upstream(path.rsplit('/', 1)[-1])
         elif path == "/api/plugins/vdt/discover":
@@ -1136,6 +1139,8 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
             self._api_fleet_discover()
         elif path == "/api/fleet/assemble":
             self._api_fleet_assemble()
+        elif path == "/api/fleet/regenerate":
+            self._api_fleet_regenerate()
         elif path == "/api/fleet/prerender":
             self._api_fleet_prerender()
         elif path in ("/api/fleet/ingest", "/api/v1/fleet/ingest"):

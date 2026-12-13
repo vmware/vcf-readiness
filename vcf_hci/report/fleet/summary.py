@@ -39,6 +39,7 @@ def generate_summary_html(
     vinv_report=None,
     mtat_html: Optional[str] = None,
     source_results: Optional[list] = None,
+    has_obfuscated_companion: bool = True,
 ):
     """One-page fleet health dashboard with 13 check tiles, per-host assessment table, and failed host roster."""
     originals = all_results if source_results is None else source_results
@@ -417,15 +418,18 @@ def generate_summary_html(
         'Hardware specs and VCF verdicts are unmodified.</p></div>'
     ) if obfuscated else ""
 
+    companion_link = (
+        '<a id="dlObfFleet" href="00_OBFUSCATED_fleet_summary.html" download class="btn-link" '
+        'title="Available when an obfuscated summary was generated with the scan">Download generated obfuscated summary</a>'
+    ) if has_obfuscated_companion else ""
     _obf_controls_sum = (
         '<span class="badge cyber-recovery" style="font-size:.82rem;padding:.3rem .75rem;border:1px solid #7c3aed">🔒 Obfuscated Fleet Summary</span>'
     ) if obfuscated else (
-        '<label style="display:inline-flex;align-items:center;gap:.4rem;cursor:pointer;font-size:.82rem;color:var(--text-muted)" title="Cosmetic in-browser view mask. For external sharing, use generated 00_OBFUSCATED_*.html reports.">'
+        '<label style="display:inline-flex;align-items:center;gap:.4rem;cursor:pointer;font-size:.82rem;color:var(--text-muted)" title="Cosmetic in-browser view mask">'
         '<input type="checkbox" id="maskPII" style="cursor:pointer">'
         'Mask identifiers on screen'
         '</label>'
-        '<a id="dlObfFleet" href="00_OBFUSCATED_fleet_summary.html" download class="btn-link" '
-        'title="Available when an obfuscated summary was generated with the scan">Download generated obfuscated summary</a>'
+        f'{companion_link}'
     )
 
     os_th_cell = '<th title="Click to sort">Host OS<span class="sort-ind">⇅</span></th>\n    ' if has_any_host_os else ""

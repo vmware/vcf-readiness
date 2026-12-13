@@ -483,6 +483,10 @@
       });
     }
     onScanDone(r);
+    if (r.outdir && activeAppSection() === 'scan-library') {
+      document.getElementById('fleetLibraryPathInput').value = r.outdir;
+      discoverFleetScans();
+    }
     appendLog('[✓] Successfully imported ' + (r.count || 0) + ' host(s) offline. Reports and consolidated fleet summary generated.');
   }
 

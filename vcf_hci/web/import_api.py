@@ -10,10 +10,13 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 if TYPE_CHECKING:
@@ -47,6 +50,8 @@ from vcf_hci import (
     update_latest_scan_aliases,
 )
 from vcf_hci.compat_engine import VCF9CompatibilityEngine
+from vcf_hci.fleet_library import read_scan_manifest, write_scan_manifest
+from vcf_hci.regeneration_input import stage_scan_inputs
 from vcf_hci.summary_io import load_summary, write_fleet_summary
 from vcf_hci.web.desktop import _is_safe_desktop_folder, _resolve_safe_output_dir
 from vcf_hci.web.job_guard import exclusive_fleet_change
@@ -146,11 +151,23 @@ class ImportApiMixin(_ApiMixinBase):
             self._send_json({"error": "Failed to refresh live HCL; see server log for details"}, 500)
 
     @exclusive_fleet_change
-    def _process_imported_results(self, results: List[Dict[str, Any]], base_outdir: str, source_label: str = "summary") -> None:
+    def _process_imported_results(
+        self, results: List[Dict[str, Any]], base_outdir: str, source_label: str = "summary",
+        source_archive: Optional[str] = None,
+    ) -> None:
         scan_id = "import_" + os.urandom(4).hex()
         outdir = create_scan_output_dir(base_dir=base_outdir, host_count=len(results), save_json=True)
         data_dir = os.path.join(outdir, "data")
         os.makedirs(data_dir, exist_ok=True)
+        source_manifest = {}
+        if source_archive:
+            try:
+                with tempfile.TemporaryDirectory(prefix="vcfr-import-evidence-") as evidence:
+                    stage_scan_inputs(Path(source_archive), Path(evidence), capture_only=True)
+                    shutil.copytree(evidence, outdir, dirs_exist_ok=True)
+                source_manifest = read_scan_manifest(source_archive) or {}
+            except (OSError, ValueError, zipfile.BadZipFile):
+                logger.warning("Imported summaries without retaining unavailable or invalid capture evidence", exc_info=True)
 
         with _state_lock:
             _state.update({
@@ -457,12 +474,23 @@ class ImportApiMixin(_ApiMixinBase):
                 logger.warning("Failed to generate obfuscated combined report: %s", exc)
 
         try:
-            from vcf_hci.fleet_library import write_scan_manifest
+            source_profile = str(source_manifest.get("scan_profile") or "")
+            originally_offline = source_profile.startswith("offline") or source_profile in ("imported", "assembled")
+            preserve_capture = not originally_offline or source_manifest.get("capture_provenance_preserved") is True
             write_scan_manifest(
                 outdir=outdir,
                 host_count=len(results),
                 scan_profile="imported",
                 obfuscated=False,
+                site=source_manifest.get("site"),
+                collector_id=source_manifest.get("collector_id"),
+                scanned_at=source_manifest.get("scanned_at") if preserve_capture else None,
+                extra_meta={
+                    "capture_provenance_preserved": bool(preserve_capture and source_manifest.get("scanned_at")),
+                    "capture_tool_version": source_manifest.get("capture_tool_version") or (
+                        source_manifest.get("tool_version") if not originally_offline else None
+                    ) or "Unknown",
+                },
             )
         except Exception as _m_exc:
             logger.debug("Failed writing imported scan manifest: %s", _m_exc)
@@ -629,20 +657,21 @@ class ImportApiMixin(_ApiMixinBase):
                         break
 
         try:
-            load_sum_fn = _get_dispatch("load_summary", load_summary)
-            results = load_sum_fn(temp_path)
-        except Exception as exc:
-            self._send_json({"error": f"Failed parsing summary file: {exc}"}, 400)
-            return
+            try:
+                load_sum_fn = _get_dispatch("load_summary", load_summary)
+                results = load_sum_fn(temp_path)
+            except Exception as exc:
+                self._send_json({"error": f"Failed parsing summary file: {exc}"}, 400)
+                return
+            if not results:
+                self._send_json({"error": "No valid host results found in uploaded summary file"}, 400)
+                return
+            ImportApiMixin._process_imported_results(
+                self, results, base_outdir, source_label="file",
+                source_archive=temp_path if suffix == ".zip" and zipfile.is_zipfile(temp_path) else None,
+            )
         finally:
-            if os.path.exists(temp_path):
-                try:
-                    os.remove(temp_path)
-                except Exception:
-                    pass
-
-        if not results:
-            self._send_json({"error": "No valid host results found in uploaded summary file"}, 400)
-            return
-
-        ImportApiMixin._process_imported_results(self, results, base_outdir, source_label="file")
+            try:
+                os.remove(temp_path)
+            except OSError:
+                logger.debug("Could not remove the temporary import file", exc_info=True)

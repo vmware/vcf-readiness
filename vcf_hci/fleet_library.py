@@ -354,7 +354,7 @@ def discover_scans(library_dir: str, max_depth: int = 4) -> List[Dict[str, Any]]
                 if os.path.isdir(sub) and entry not in ("data", "reports", "logs") and _is_scan_dir(sub):
                     has_sub_scans = True
                     break
-                if os.path.isfile(sub) and _is_scan_zip(sub):
+                if entry != f"{os.path.basename(abs_lib)}.zip" and os.path.isfile(sub) and _is_scan_zip(sub):
                     has_sub_scans = True
                     break
         except OSError:

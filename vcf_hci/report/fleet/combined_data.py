@@ -273,6 +273,7 @@ def build_combined_summary(
     page_salt: str,
     json_hcl: Optional[dict] = None,
     vinv_report: Optional[Any] = None,
+    has_obfuscated_companion: bool = True,
 ) -> str:
     """Compose existing tiles/matrices and the per-host assessment view."""
     n_hosts = len(all_results)
@@ -297,13 +298,16 @@ def build_combined_summary(
             '</div>'
         )
     else:
+        companion_link = (
+            '<a id="dlObfCombined" href="00_OBFUSCATED_fleet_combined.html" download class="btn-link" '
+            'title="Available when an obfuscated combined report was generated with the scan">Download generated obfuscated combined report</a>'
+        ) if has_obfuscated_companion else ""
         header_controls = (
             '<p style="text-align:right;margin-bottom:1rem">'
             '<label style="font-size:.82rem;cursor:pointer;user-select:none">'
             '<input type="checkbox" id="maskPII"> Mask identifiers on screen'
             '</label>'
-            '<a id="dlObfCombined" href="00_OBFUSCATED_fleet_combined.html" download class="btn-link" '
-            'title="Available when an obfuscated combined report was generated with the scan">Download generated obfuscated combined report</a>'
+            f'{companion_link}'
             '&nbsp;&nbsp;<button id="themeToggle" title="Toggle dark/light mode">🌙 Dark</button>'
             '</p>'
         )

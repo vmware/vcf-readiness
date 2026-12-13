@@ -390,12 +390,17 @@
       finalLabel.textContent = 'Assessment stopped — review the collection error';
       finalText.textContent = processed + ' / ' + finalTotal + ' hosts processed';
     } else {
-      finalLabel.textContent = wasImport ? 'Finished import' : 'Finished ' + (isRescan ? 'retry pass' : 'scan');
+      finalLabel.textContent = d.is_regenerated ? 'Finished offline regeneration'
+        : (wasImport ? 'Finished import' : 'Finished ' + (isRescan ? 'retry pass' : 'scan'));
       finalText.textContent = finalTotal + ' / ' + finalTotal + ' hosts processed';
     }
     endScannerProgress(finalText.textContent);
     var finalOutcome = document.getElementById('scanProgressOutcome');
-    if (finalOutcome) finalOutcome.textContent = (Number(d.n_ok) || 0) + ' successful collection(s). Review failed hosts, incomplete evidence and readiness verdicts below.';
+    if (finalOutcome) {
+      finalOutcome.textContent = d.is_regenerated
+        ? (Number(d.n_ok) || 0) + ' host report(s) regenerated from saved evidence.'
+        : (Number(d.n_ok) || 0) + ' successful collection(s). Review failed hosts, incomplete evidence and readiness verdicts below.';
+    }
     hide(document.getElementById('scanSpinner'));
     hide(document.getElementById('cancelBtn'));
     document.getElementById('cancelBtn').disabled = false;
@@ -442,7 +447,9 @@
       }
     }
 
-    appendLog('[✓] Finished ' + (isRescan ? 'rescan' : 'scan') + ' — Assessment complete (' + (d.n_ok || 0) + '/' + (d.n_total || 0) + ' hosts succeeded)');
+    if (!d.is_regenerated) {
+      appendLog('[✓] Finished ' + (isRescan ? 'rescan' : 'scan') + ' — Assessment complete (' + (d.n_ok || 0) + '/' + (d.n_total || 0) + ' hosts succeeded)');
+    }
     if (d.scan_summary) {
       appendLog('[⏱️] ' + d.scan_summary);
     }

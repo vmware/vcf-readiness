@@ -909,7 +909,6 @@ APP_CSS += """
 """
 
 APP_CSS += """
-.library-output-label { display: block; margin-top: .75rem; }
 .vcf-modal-dialog { max-height: calc(100dvh - 2rem); overflow-y: auto; }
 """
 

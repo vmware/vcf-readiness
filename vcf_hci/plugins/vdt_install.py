@@ -46,7 +46,8 @@ def _metadata_file(path: PurePosixPath) -> bool:
     return '__MACOSX' in path.parts or path.name in ('.DS_Store', 'Icon\r')
 
 
-def _checked_members(archive: zipfile.ZipFile) -> List[Tuple[zipfile.ZipInfo, PurePosixPath]]:
+def checked_zip_members(archive: zipfile.ZipFile) -> List[Tuple[zipfile.ZipInfo, PurePosixPath]]:
+    """Validate portable member paths, types and declared size limits."""
     members = archive.infolist()
     if not members or len(members) > MAX_ZIP_MEMBERS:
         raise ValueError('The ZIP is empty or exceeds the 2,000-member installation limit.')
@@ -95,8 +96,6 @@ def _checked_members(archive: zipfile.ZipFile) -> List[Tuple[zipfile.ZipInfo, Pu
         kinds[key] = 'directory' if member.is_dir() else 'file'
         if not _metadata_file(path):
             accepted.append((member, path))
-    if not accepted:
-        raise ValueError('The ZIP does not contain an installable VDT folder.')
     return accepted
 
 
@@ -169,7 +168,9 @@ def install_vdt_zip(zip_bytes: bytes, plugin_root: Path) -> dict:
     root = Path(plugin_root).expanduser().absolute()
     try:
         with zipfile.ZipFile(io.BytesIO(zip_bytes)) as archive:
-            members = _checked_members(archive)
+            members = checked_zip_members(archive)
+            if not members:
+                raise ValueError('The ZIP does not contain an installable VDT folder.')
             with _INSTALL_LOCK:
                 if root.is_symlink():
                     raise ValueError('The configured plugin folder must not be a symbolic link.')

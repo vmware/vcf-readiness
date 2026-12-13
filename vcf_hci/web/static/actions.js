@@ -207,6 +207,8 @@
 
   // ── Fleet Library Modal & Multi-Scan Assembly ─────────────────────────────
   var _discoveredScans = [];
+  var _discoveredLibraryDir = '';
+  var _libraryDiscoveryRequest = 0;
 
   function updateLibrarySelectionSummary() {
     var checkedBoxes = document.querySelectorAll('#fleetLibraryTableBody input[type="checkbox"]:checked');
@@ -216,15 +218,18 @@
       summaryEl.textContent = count + ' scan(s) selected';
     }
     var assembleBtn = document.getElementById('fleetLibraryAssembleBtn');
+    var regenerateBtn = document.getElementById('fleetLibraryRegenerateBtn');
     var all = document.getElementById('selectAllLibraryScansChk');
     var total = document.querySelectorAll('#fleetLibraryTableBody .lib-scan-chk').length;
     if (all) { all.checked = total > 0 && count === total; all.indeterminate = count > 0 && count < total; }
     if (assembleBtn) {
       assembleBtn.disabled = (count === 0) || !!_scanRunning;
     }
+    if (regenerateBtn) regenerateBtn.disabled = count !== 1 || !!_scanRunning;
   }
 
   function discoverFleetScans() {
+    var request = ++_libraryDiscoveryRequest;
     var pathInput = document.getElementById('fleetLibraryPathInput');
     var libPath = pathInput ? pathInput.value.trim() : '';
     var loadingEl = document.getElementById('fleetLibraryLoading');
@@ -239,15 +244,20 @@
     if (wrapEl) hide(wrapEl);
     if (statusEl) statusEl.textContent = '';
     if (tableBody) tableBody.innerHTML = '';
+    _discoveredScans = [];
+    _discoveredLibraryDir = '';
+    updateLibrarySelectionSummary();
 
     post('/api/fleet/discover', {library_dir: libPath})
       .then(function(resp) {
+        if (request !== _libraryDiscoveryRequest) return;
         if (loadingEl) hide(loadingEl);
         if (!resp || !resp.ok) {
           if (statusEl) statusEl.textContent = 'Discovery error: ' + ((resp && resp.error) || 'Failed to query library');
           return;
         }
         _discoveredScans = resp.scans || [];
+        _discoveredLibraryDir = resp.library_dir || libPath;
         if (countEl) countEl.textContent = _discoveredScans.length + ' scan(s) discovered';
 
         if (_discoveredScans.length === 0) {
@@ -286,6 +296,7 @@
         updateLibrarySelectionSummary();
       })
       .catch(function(err) {
+        if (request !== _libraryDiscoveryRequest) return;
         if (loadingEl) hide(loadingEl);
         if (statusEl) statusEl.textContent = 'Discovery failed: ' + err;
       });
@@ -293,6 +304,64 @@
 
   var discLibBtn = document.getElementById('fleetLibraryDiscoverBtn');
   if (discLibBtn) discLibBtn.addEventListener('click', discoverFleetScans);
+
+  var browseLibraryOutdir = document.getElementById('libraryBrowseOutdirBtn');
+  if (browseLibraryOutdir) {
+    browseLibraryOutdir.addEventListener('click', function() {
+      var input = document.getElementById('libraryOutdirInput');
+      var status = document.getElementById('fleetLibraryStatusMsg');
+      browseLibraryOutdir.disabled = true;
+      post('/api/browse-folder', {initial_dir: input.value.trim()}).then(function(resp) {
+        if (resp && resp.ok && resp.path) input.value = resp.path;
+        else if (resp && resp.error) status.textContent = resp.error;
+      }).catch(function() {
+        status.textContent = 'Could not open the folder chooser. Enter the output path in the field.';
+      }).finally(function() {
+        browseLibraryOutdir.disabled = false;
+      });
+    });
+  }
+
+  var regenerateBtn = document.getElementById('fleetLibraryRegenerateBtn');
+  if (regenerateBtn) {
+    regenerateBtn.addEventListener('click', function() {
+      var selected = document.querySelectorAll('#fleetLibraryTableBody .lib-scan-chk:checked');
+      if (_scanRunning || selected.length !== 1) return;
+      var scan = _discoveredScans[Number(selected[0].dataset.idx)];
+      if (!scan) return;
+      var status = document.getElementById('fleetLibraryStatusMsg');
+      var output = document.getElementById('libraryOutdirInput').value.trim();
+      status.textContent = 'Regenerating ' + scan.scan_id + ' from saved evidence…';
+      _scanRunning = true;
+      updateLibrarySelectionSummary();
+      post('/api/fleet/regenerate', {
+        library_dir: _discoveredLibraryDir,
+        scan_path: scan.path,
+        output_dir: output
+      }).then(function(resp) {
+        if (!resp || !resp.ok) {
+          status.textContent = 'Regeneration failed: ' + ((resp && resp.error) || 'No reports were generated.');
+          return;
+        }
+        document.getElementById('resultsBody').innerHTML = '';
+        _failedHostsMap = Object.create(null);
+        renderFailedHosts();
+        hide(document.getElementById('openObfSummaryBtn'));
+        hide(document.getElementById('openObfReportBtn'));
+        resp.hosts.forEach(addResultRow);
+        onScanDone(resp);
+        loadFleetIndexPage(0);
+        var failureText = resp.n_total > resp.n_ok ? ' ' + (resp.n_total - resp.n_ok) + ' failed host(s).' : '';
+        status.textContent = 'Saved to ' + resp.outdir + '. ' + resp.replayed_hosts + ' replayed, '
+          + resp.summary_hosts + ' rebuilt from summaries.' + failureText;
+      }).catch(function(err) {
+        status.textContent = 'Regeneration failed: ' + err.message;
+      }).finally(function() {
+        _scanRunning = false;
+        updateLibrarySelectionSummary();
+      });
+    });
+  }
 
   var selectAllLibChk = document.getElementById('selectAllLibraryScansChk');
   if (selectAllLibChk) {
@@ -328,8 +397,8 @@
 
       var statusEl = document.getElementById('fleetLibraryStatusMsg');
       if (statusEl) statusEl.textContent = '⏳ Assembling fleet artifacts across ' + selectedPaths.length + ' scan(s)…';
-      assembleBtn.disabled = true;
       _scanRunning = true;
+      updateLibrarySelectionSummary();
 
       post('/api/fleet/assemble', {
         library_dir: libPath,

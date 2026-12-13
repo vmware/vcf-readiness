@@ -968,6 +968,10 @@ class StdlibHTTPConnectionPool:
         if not clean_path.startswith("/"):
             clean_path = f"/{clean_path}"
 
+        # An inventory run must be safe even when the supplied BMC account has
+        # write privileges. Keep this allowlist limited to reads and session
+        # creation. An assessment, plugin import, or operator login grants no
+        # permission to change a managed system.
         def _validate_read_only_request(request_method: str, request_path: str) -> None:
             normalized_path = request_path.split("?", 1)[0].rstrip("/").lower()
             is_session_create = normalized_path in {

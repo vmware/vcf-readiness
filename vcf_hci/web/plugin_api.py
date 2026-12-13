@@ -6,10 +6,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from vcf_hci.plugins.lab_installer_package import import_lab_installer_zip
 from vcf_hci.plugins.mtat.lifecycle import catalog_entry
 from vcf_hci.plugins.mtat_package import MAX_ZIP_BYTES, discover_packages, install_package
 from vcf_hci.plugins.mtat_runtime import RuntimeErrorMTAT
 from vcf_hci.plugins.vdt import parse_vdt_export
+from vcf_hci.plugins.vdt_install import MAX_ZIP_BYTES as MAX_LAB_INSTALLER_ZIP_BYTES
 from vcf_hci.plugins.vinv.lifecycle import catalog_entry as vinv_catalog_entry
 from vcf_hci.web.export_api import _ApiMixinBase
 from vcf_hci.web.remote_vdt_api import remote_collection_available, remote_collection_capabilities
@@ -40,7 +42,47 @@ class PluginApiMixin(_ApiMixinBase):
             worker = manager.workers.get(session)
             if worker is not None:
                 mtat['packages']['active_folder'] = worker.folder.name
-        self._send_json({'mtat': mtat, 'vinv': vinv_catalog_entry(bool(getattr(server, 'experimental_vinv', False))), 'vdt': catalog}, extra_headers={'Cache-Control': 'no-store'})
+        self._send_json({'mtat': mtat, 'vinv': vinv_catalog_entry(bool(getattr(server, 'experimental_vinv', False))), 'vdt': catalog, 'lab_installer': {'import_allowed': not self._is_remote_server()}}, extra_headers={'Cache-Control': 'no-store'})
+
+    def _api_lab_installer_import(self) -> None:
+        """Accept only a local, authenticated upload of an inert ZIP."""
+        handler: Any = self
+        if not self._plugin_session_key() or self._is_remote_server() or not handler._require_same_origin():
+            handler.close_connection = True
+            self._send_json({'error': 'Lab-Installer imports require an authenticated local web session.'}, 403)
+            return
+        try:
+            length = int(handler.headers.get('Content-Length', '0'))
+        except (TypeError, ValueError):
+            length = 0
+        if not 0 < length <= MAX_LAB_INSTALLER_ZIP_BYTES:
+            handler.close_connection = True
+            self._send_json({'error': 'Choose a Lab-Installer ZIP no larger than 32 MiB.'}, 413)
+            return
+        content_type = handler.headers.get('Content-Type', '').split(';', 1)[0].strip().lower()
+        if content_type not in ('application/zip', 'application/octet-stream'):
+            handler.close_connection = True
+            self._send_json({'error': 'Upload a Lab-Installer plugin ZIP.'}, 400)
+            return
+        timeout = handler.connection.gettimeout()
+        try:
+            handler.connection.settimeout(30)
+            data = handler.rfile.read(length)
+            if len(data) != length:
+                handler.close_connection = True
+                self._send_json({'error': 'The Lab-Installer ZIP upload was incomplete.'}, 400)
+                return
+            imported = import_lab_installer_zip(data, Path(handler.server.vdt_plugin_root))
+        except ValueError as exc:
+            self._send_json({'error': str(exc)}, 400)
+            return
+        except OSError:
+            handler.close_connection = True
+            self._send_json({'error': 'Could not read or save the Lab-Installer ZIP.'}, 400)
+            return
+        finally:
+            handler.connection.settimeout(timeout)
+        self._send_json({'imported': imported}, extra_headers={'Cache-Control': 'no-store'})
 
     def _api_mtat_install(self) -> None:
         """Install inert upstream bytes; this never switches the active engine."""

@@ -607,17 +607,22 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
 
   <section id="scan-library" data-app-section aria-labelledby="libraryHeading" hidden>
     <h1 id="libraryHeading" class="section-heading" tabindex="-1">Scan Library</h1>
-    <p class="text-muted">Import a prior scan, or combine scans from your library into one fleet assessment.</p>
+    <p class="text-muted">Import a prior scan, regenerate it offline, or assemble multiple scans into one fleet.</p>
+    <div class="clr-form-control">
+      <label class="clr-control-label" for="libraryOutdirInput">Report output folder</label>
+      <div class="clr-control-container" style="display:flex;gap:.5rem;flex-wrap:wrap;">
+        <input id="libraryOutdirInput" class="clr-input" type="text" value="~/Desktop/VCF-Scans">
+        <button type="button" class="btn btn-outline btn-sm" id="libraryBrowseOutdirBtn">Browse…</button>
+      </div>
+    </div>
     <div class="card"><div class="card-header">Import prior scan</div><div class="card-body">
-      <p>Import scan JSON, gzip, or ZIP files to regenerate reports. Imported results appear below. Original files stay in their current location.</p>
+      <p>Import scan JSON, gzip, or ZIP files to view saved results.</p>
       <input type="file" id="importSummaryInput" accept=".json,.gz,.zip" style="display:none;" multiple>
       <button class="btn btn-outline btn-sm" id="importScanBtn" title="Import a prior scan: data/fleet_summary.json, vcf_readiness_scan_*.zip, or vcf_summary_*.json">Import prior scan</button>
-      <label class="clr-control-label library-output-label" for="libraryOutdirInput">Report output folder</label>
-      <input id="libraryOutdirInput" class="clr-input" type="text" value="~/Desktop/VCF-Scans">
     </div></div>
-    <div class="card"><div class="card-header">Assemble scans from a folder</div><div class="card-body">
+    <div class="card"><div class="card-header">Browse saved scans</div><div class="card-body">
         <p class="text-sm text-muted" style="margin-top:0; margin-bottom:0.75rem;">
-          Discover and merge multiple scan drops (folders or zip archives) from across datacenters, jump boxes, or offline drives into a unified fleet dataset with deduplication.
+          Select one scan to rebuild its reports with the current engine, or select multiple scans to assemble a fleet.
         </p>
         <div style="display:flex; gap:0.5rem; align-items:center; margin-bottom:1rem; flex-wrap:wrap;">
           <label for="fleetLibraryPathInput" style="font-weight:600; font-size:0.85rem; white-space:nowrap;">Library Folder:</label>
@@ -669,6 +674,7 @@ def build_app_html(tool_version: str, collector_ok: bool, server_token: str = ""
       <div class="library-footer">
         <span id="fleetLibrarySelectionSummary" role="status">0 scan(s) selected</span>
         <button type="button" class="btn btn-primary" id="fleetLibraryAssembleBtn" disabled>Assemble fleet</button>
+        <button type="button" class="btn btn-outline" id="fleetLibraryRegenerateBtn" disabled>Regenerate scan</button>
       </div>
     </div></div>
 

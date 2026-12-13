@@ -12,9 +12,11 @@ import os
 import re
 import secrets
 import shutil
+import tempfile
 import time
 import urllib.parse
 import zipfile
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 if TYPE_CHECKING:
@@ -47,12 +49,15 @@ from vcf_hci.fleet_library import (
     discover_scans,
     write_scan_manifest,
 )
+from vcf_hci.regeneration_input import stage_scan_inputs
 from vcf_hci.report.csv_export import export_all_csvs
 from vcf_hci.report.excel_export import (
     _build_excel_sheets,
     _write_xlsx,
 )
+from vcf_hci.report.readiness import cpu_verdict_unassessed
 from vcf_hci.report.readme import write_scan_readme
+from vcf_hci.scan_regeneration import regenerate_scan
 from vcf_hci.server_groups import normalize_groups, portable_host_id
 from vcf_hci.summary_io import write_fleet_summary
 from vcf_hci.web.desktop import _is_safe_desktop_folder, _resolve_safe_output_dir
@@ -184,6 +189,107 @@ class FleetApiMixin(_ApiMixinBase):
             "scans": scans,
             "count": len(scans),
         })
+
+    @exclusive_fleet_change
+    def _api_fleet_regenerate(self) -> None:
+        body = self._read_json_body()
+        if not isinstance(body, dict) or not isinstance(body.get("scan_path"), str) or not body["scan_path"].strip():
+            self._send_json({"error": "Select one scan folder or archive to regenerate"}, 400)
+            return
+
+        lib_dir = _resolve_library_dir(str(body.get("library_dir") or ""))
+        is_remote = self._is_remote_server()
+        if is_remote and not _is_safe_desktop_folder(lib_dir):
+            self._send_json({"error": "library_dir is outside allowed directories"}, 403)
+            return
+        selected = os.path.abspath(os.path.expanduser(body["scan_path"].strip()))
+        if not _path_is_under(lib_dir, selected):
+            self._send_json({"error": "Scan path is outside the library directory"}, 400)
+            return
+        out_base = _resolve_safe_output_dir(str(body.get("output_dir") or ""), is_remote)
+        if not out_base:
+            self._send_json({"error": "Report output folder is outside allowed directories"}, 400)
+            return
+
+        try:
+            discovered = _get_dispatch("discover_scans", discover_scans)(lib_dir)
+            if not any(ref.get("path") == selected for ref in discovered):
+                self._send_json({"error": "The selected scan is unavailable. Discover scans again."}, 400)
+                return
+            source = Path(selected).resolve()
+            if source.is_dir() and _path_is_under(str(source), out_base):
+                self._send_json({"error": "Choose a report output folder outside the source scan"}, 400)
+                return
+            base = Path(out_base).resolve()
+            base.mkdir(parents=True, exist_ok=True)
+            run_id = secrets.token_hex(4)
+            name = sanitize_filename(f"Scan_{time.strftime('%Y-%m-%d_%H%M')}_regenerated_{run_id}")
+            output = base / name
+            with _state_lock:
+                hcl_bundle_path = _state.get("custom_hcl_bundle_path")
+            with tempfile.TemporaryDirectory(prefix=".regenerating-", dir=base) as working:
+                staged = Path(working) / name
+                stage_scan_inputs(source, staged)
+                result = regenerate_scan(str(staged), obfuscate=False, hcl_bundle_path=hcl_bundle_path)
+                if result is None:
+                    self._send_json({"error": "This scan contains no usable captures or host summaries"}, 400)
+                    return
+                if output.exists():
+                    raise FileExistsError("The generated output folder already exists")
+                staged.rename(output)
+        except (ValueError, zipfile.BadZipFile) as exc:
+            logger.debug("Invalid regeneration input: %s", exc)
+            self._send_json({"error": "The selected scan contains invalid or oversized evidence"}, 400)
+            return
+        except Exception:
+            logger.exception("Offline scan regeneration failed")
+            self._send_json({"error": "Scan regeneration failed. Check the source scan and output folder permissions."}, 500)
+            return
+
+        report_paths = [str(output / "reports" / Path(path).name) for path in result.report_paths]
+        rows = [_build_compact_host_row(i, host) for i, host in enumerate(result.results, 1)]
+        readiness = {"supported": 0, "deprecated": 0, "unsupported": 0, "incomplete": 0}
+        for row, host, path in zip(rows, result.results, report_paths):
+            row.update(report=Path(path).name, has_report=True)
+            verdict = str(((host.get("system") or {}).get("cpu_summary") or {}).get("verdict") or "")
+            if "Unsupported" in verdict:
+                readiness["unsupported"] += 1
+            elif row["partial_scan"] or cpu_verdict_unassessed(verdict):
+                readiness["incomplete"] += 1
+            elif "Deprecated" in verdict:
+                readiness["deprecated"] += 1
+            else:
+                readiness["supported"] += 1
+        count = len(rows)
+        total = count + len(result.failed_hosts)
+        summary = f"Regenerated {count} host(s) offline"
+        scan_id = f"regenerate_{run_id}"
+        zip_path = str(output / Path(result.zip_path).name)
+        done = {
+            "ok": True, "scan_id": scan_id, "is_import": True, "is_regenerated": True,
+            "count": count, "n_ok": count, "n_total": total, "failed_hosts": result.failed_hosts,
+            "outdir": str(output), "scan_summary": summary, "zip_path": zip_path,
+            "hosts": rows,
+            "fleet": "00_fleet_combined.html", "summary": "00_fleet_summary.html",
+            "excel_file": Path(result.excel_path).name, "vcf_readiness": readiness,
+            "replayed_hosts": result.replayed_hosts, "summary_hosts": result.summary_hosts,
+        }
+        with _state_lock:
+            _state.update({
+                "scan_id": scan_id, "running": False, "done": True, "error": None,
+                "total": total, "completed": total, "n_ok": count, "outdir": str(output),
+                "results": result.results if count <= 500 else [], "fleet_index": rows,
+                "report_paths": report_paths, "failed_hosts": result.failed_hosts, "partial_hosts": [],
+                "fleet_path": str(output / done["fleet"]), "summary_path": str(output / done["summary"]),
+                "zip_path": zip_path, "scan_summary": summary, "vcf_readiness": readiness,
+                "is_import": True, "is_retry": False, "is_rescan": False, "is_assemble": False,
+                "active_hosts": {}, "log_lines": [summary],
+            })
+        try:
+            update_latest_scan_aliases(str(output), str(base))
+        except OSError:
+            logger.debug("Could not update latest scan aliases", exc_info=True)
+        self._send_json(done)
 
     # ── /api/fleet/assemble (POST) ───────────────────────────────────────────
 

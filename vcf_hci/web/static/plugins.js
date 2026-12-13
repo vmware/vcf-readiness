@@ -245,9 +245,55 @@
       document.getElementById('vdtInstallZip').disabled = !vdtInstallAllowed || vdtInstalling || !document.getElementById('vdtZipFiles').files.length;
       if (!vdtInstallAllowed) document.getElementById('vdtInstallStatus').textContent = 'Package installation is available only from the local web listener.';
     }
+    var installerZip = document.getElementById('labInstallerZip');
+    var installerImport = document.getElementById('labInstallerImport');
+    var installerStatus = document.getElementById('labInstallerStatus');
+    var installerImportAllowed = false;
+    var installerImporting = false;
+    function syncInstallerUpload() {
+      installerZip.disabled = !installerImportAllowed || installerImporting;
+      installerImport.disabled = installerZip.disabled || !installerZip.files.length;
+    }
+    if (installerZip) {
+      installerZip.addEventListener('change', syncInstallerUpload);
+      installerImport.addEventListener('click', async function () {
+        var file = installerZip.files[0];
+        if (!file || !installerImportAllowed || installerImporting) return;
+        if (file.size > 32 * 1024 * 1024) {
+          installerStatus.textContent = 'Choose a Lab-Installer ZIP no larger than 32 MiB.';
+          return;
+        }
+        installerImporting = true;
+        syncInstallerUpload();
+        installerStatus.textContent = 'Validating Lab-Installer ZIP…';
+        try {
+          var response = await fetch('/api/plugins/lab-installer/import', {
+            method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/zip'}, body:file
+          });
+          var result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Could not import the Lab-Installer ZIP.');
+          var imported = result.imported;
+          var outcome = imported.already_imported ? 'Already imported' : 'Imported';
+          installerStatus.textContent = outcome + ' Lab-Installer ' + imported.version +
+            ' (' + imported.managed_system_access + ' declared). Saved at ' + imported.archive_path +
+            '. SHA-256: ' + imported.archive_sha256;
+          installerZip.value = '';
+        } catch (error) {
+          installerStatus.textContent = error.message;
+        } finally {
+          installerImporting = false;
+          syncInstallerUpload();
+        }
+      });
+    }
     function refreshVdtCatalog() {
       return get('/api/plugins').then(function(data) {
         renderVdtCatalog(data.vdt);
+        if (installerZip && data.lab_installer) {
+          installerImportAllowed = data.lab_installer.import_allowed === true;
+          syncInstallerUpload();
+          if (!installerImportAllowed) installerStatus.textContent = 'ZIP import is available only from the local web listener.';
+        }
         if (data.mtat) renderMtatCatalog(data.mtat);
         if (data.vinv) renderVinvCatalog(data.vinv);
         document.dispatchEvent(new CustomEvent('vdt-installations-updated', {detail:data}));
