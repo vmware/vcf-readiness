@@ -3,9 +3,9 @@
   "dataLicense": "CC0-1.0",
   "SPDXID": "SPDXRef-DOCUMENT",
   "name": "vcf-readiness-customer-9.17.0",
-  "documentNamespace": "https://rainpole.io/spdxdocs/vcf-readiness-customer-9.17.0-20ae398d-0e78-4e38-947b-fcc819714dfa",
+  "documentNamespace": "https://rainpole.io/spdxdocs/vcf-readiness-customer-9.17.0-142ff198-55c1-4c78-9ae3-83a5f84d60ba",
   "creationInfo": {
-    "created": "2026-12-31T17:19:23Z",
+    "created": "2026-12-31T17:22:06Z",
     "creators": [
       "Tool: vcf-readiness-sbom-generator-9.17.0",
       "Organization: Broadcom / VMware"
@@ -25,7 +25,7 @@
       "licenseDeclared": "LicenseRef-CA-Inc",
       "copyrightText": "Copyright (c) CA, Inc. All rights reserved.",
       "packageVerificationCode": {
-        "packageVerificationCodeValue": "a72324ec415052d82f5f1c2b650b3d1a527412ed"
+        "packageVerificationCodeValue": "97f95dc07c38888907b4a939e786a001fb5d40d4"
       },
       "licenseInfoFromFiles": [
         "NOASSERTION"
@@ -2391,181 +2391,11 @@
       "spdxElementId": "SPDXRef-RootPackage",
       "relatedSpdxElement": "SPDXRef-File-452",
       "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-453",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-454",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-455",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-456",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-457",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-458",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-459",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-460",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-461",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-462",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-463",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-464",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-465",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-466",
-      "relationshipType": "CONTAINS"
-    },
-    {
-      "spdxElementId": "SPDXRef-RootPackage",
-      "relatedSpdxElement": "SPDXRef-File-467",
-      "relationshipType": "CONTAINS"
     }
   ],
   "files": [
     {
       "SPDXID": "SPDXRef-File-0",
-      "fileName": "./.github/ISSUE_TEMPLATE/bug_report.md",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "179340365d47b37e9fc5e9eae66b2ae097f31133944109ec6617944ac42a754b"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "3ee75cdb52d45ab5f62792ef2b3610788b5b31e6"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-1",
-      "fileName": "./.github/ISSUE_TEMPLATE/feature_request.md",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "ab348e1b215648a0e2b81a5e241ab138f73eb43caea67a21bae1812c715d5884"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "22579d7705e43112db45ce35ffea68931c0f9425"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-2",
-      "fileName": "./.github/ISSUE_TEMPLATE/oem_support_request.md",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "6701795e8e07d7d4bd1facb9c09afb64118c6810d7b3f86eac9dde5bcbe68d70"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "685153eeaa66fab8bc2ce513e13052c145bb631e"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-3",
-      "fileName": "./.github/workflows/ci.yml",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "c1c9b5dcc09a5a27d62f11263fe250f01dc9579acacd440548fd9c8ecd760a12"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "d0c6944fe71048f88ac0e523d25a64bbf3210087"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-4",
-      "fileName": "./.gitignore",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "b147962966e4f4e1f6735913a9f9bd6fb30a8b7884cea18a81e94def0a45aa03"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "43bfe589c63fd900a7b2f85f77aa8ff076116a79"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-5",
       "fileName": "./00_HOWTOLAUNCH.TXT",
       "checksums": [
         {
@@ -2584,7 +2414,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-6",
+      "SPDXID": "SPDXRef-File-1",
       "fileName": "./ARCHITECTURE.md",
       "checksums": [
         {
@@ -2603,26 +2433,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-7",
-      "fileName": "./CONTRIBUTING.md",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "7831f4d2e117276b0a353fe0050eebef12fb3ca6d272ab43f82e5df2ce9fe8c9"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "1cb1c91fd6b7db01406de4b1b820e37213120c55"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-8",
+      "SPDXID": "SPDXRef-File-2",
       "fileName": "./LICENSE.md",
       "checksums": [
         {
@@ -2641,7 +2452,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-9",
+      "SPDXID": "SPDXRef-File-3",
       "fileName": "./Launch-VCF-Readiness-Web.bat",
       "checksums": [
         {
@@ -2660,7 +2471,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-10",
+      "SPDXID": "SPDXRef-File-4",
       "fileName": "./NOTICE",
       "checksums": [
         {
@@ -2679,7 +2490,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-11",
+      "SPDXID": "SPDXRef-File-5",
       "fileName": "./README.md",
       "checksums": [
         {
@@ -2698,7 +2509,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-12",
+      "SPDXID": "SPDXRef-File-6",
       "fileName": "./THIRD_PARTY_LICENSES.md",
       "checksums": [
         {
@@ -2717,7 +2528,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-13",
+      "SPDXID": "SPDXRef-File-7",
       "fileName": "./docs/CREDENTIAL_VAULT.md",
       "checksums": [
         {
@@ -2736,7 +2547,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-14",
+      "SPDXID": "SPDXRef-File-8",
       "fileName": "./docs/CUSTOMER_DELIVERABLE_SBOM.md",
       "checksums": [
         {
@@ -2755,7 +2566,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-15",
+      "SPDXID": "SPDXRef-File-9",
       "fileName": "./docs/EXECUTIVE_REPORT.md",
       "checksums": [
         {
@@ -2774,7 +2585,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-16",
+      "SPDXID": "SPDXRef-File-10",
       "fileName": "./docs/INSTALL.md",
       "checksums": [
         {
@@ -2793,7 +2604,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-17",
+      "SPDXID": "SPDXRef-File-11",
       "fileName": "./docs/INVENTORY_REFERENCE.md",
       "checksums": [
         {
@@ -2812,7 +2623,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-18",
+      "SPDXID": "SPDXRef-File-12",
       "fileName": "./docs/MEMORY_TIERING.md",
       "checksums": [
         {
@@ -2831,7 +2642,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-19",
+      "SPDXID": "SPDXRef-File-13",
       "fileName": "./docs/MTAT_WORKLOAD_ASSESSMENT_EXPERIMENTAL.md",
       "checksums": [
         {
@@ -2850,7 +2661,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-20",
+      "SPDXID": "SPDXRef-File-14",
       "fileName": "./docs/NVME_NAMESPACE_PREVIEW.md",
       "checksums": [
         {
@@ -2869,7 +2680,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-21",
+      "SPDXID": "SPDXRef-File-15",
       "fileName": "./docs/OEM_REFERENCE.md",
       "checksums": [
         {
@@ -2888,7 +2699,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-22",
+      "SPDXID": "SPDXRef-File-16",
       "fileName": "./docs/REDFISH_MONITORING_GUIDE.md",
       "checksums": [
         {
@@ -2907,7 +2718,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-23",
+      "SPDXID": "SPDXRef-File-17",
       "fileName": "./docs/REMOTE_JUMP_HOST_GUIDE.md",
       "checksums": [
         {
@@ -2926,7 +2737,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-24",
+      "SPDXID": "SPDXRef-File-18",
       "fileName": "./docs/SCANNER_GROUPS_AND_DISPLAY.md",
       "checksums": [
         {
@@ -2945,7 +2756,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-25",
+      "SPDXID": "SPDXRef-File-19",
       "fileName": "./docs/SECURITY_ARCHITECTURE.md",
       "checksums": [
         {
@@ -2964,7 +2775,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-26",
+      "SPDXID": "SPDXRef-File-20",
       "fileName": "./docs/USER_GUIDE_REFERENCE.md",
       "checksums": [
         {
@@ -2983,7 +2794,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-27",
+      "SPDXID": "SPDXRef-File-21",
       "fileName": "./docs/VSPHERE_INVENTORY_EXPERIMENTAL.md",
       "checksums": [
         {
@@ -3002,7 +2813,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-28",
+      "SPDXID": "SPDXRef-File-22",
       "fileName": "./docs/adding-oem-support.md",
       "checksums": [
         {
@@ -3021,7 +2832,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-29",
+      "SPDXID": "SPDXRef-File-23",
       "fileName": "./docs/assets/screenshots/cpu-detection.png",
       "checksums": [
         {
@@ -3040,7 +2851,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-30",
+      "SPDXID": "SPDXRef-File-24",
       "fileName": "./docs/assets/screenshots/fibrechannel-discovery.png",
       "checksums": [
         {
@@ -3059,7 +2870,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-31",
+      "SPDXID": "SPDXRef-File-25",
       "fileName": "./docs/assets/screenshots/fleet-tiles.png",
       "checksums": [
         {
@@ -3078,7 +2889,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-32",
+      "SPDXID": "SPDXRef-File-26",
       "fileName": "./docs/assets/screenshots/fleetview.png",
       "checksums": [
         {
@@ -3097,7 +2908,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-33",
+      "SPDXID": "SPDXRef-File-27",
       "fileName": "./docs/assets/screenshots/hardening-audit-security.png",
       "checksums": [
         {
@@ -3116,7 +2927,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-34",
+      "SPDXID": "SPDXRef-File-28",
       "fileName": "./docs/assets/screenshots/hcl-update-updating-darksite-support.png",
       "checksums": [
         {
@@ -3135,7 +2946,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-35",
+      "SPDXID": "SPDXRef-File-29",
       "fileName": "./docs/assets/screenshots/host-tiles.png",
       "checksums": [
         {
@@ -3154,7 +2965,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-36",
+      "SPDXID": "SPDXRef-File-30",
       "fileName": "./docs/assets/screenshots/memory-channel-topology.png",
       "checksums": [
         {
@@ -3173,7 +2984,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-37",
+      "SPDXID": "SPDXRef-File-31",
       "fileName": "./docs/assets/screenshots/memory-performance-review.png",
       "checksums": [
         {
@@ -3192,7 +3003,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-38",
+      "SPDXID": "SPDXRef-File-32",
       "fileName": "./docs/assets/screenshots/network-switch-detection.png",
       "checksums": [
         {
@@ -3211,7 +3022,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-39",
+      "SPDXID": "SPDXRef-File-33",
       "fileName": "./docs/assets/screenshots/nvme-drive-smart-checks.png",
       "checksums": [
         {
@@ -3230,7 +3041,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-40",
+      "SPDXID": "SPDXRef-File-34",
       "fileName": "./docs/assets/screenshots/performance-guide-audit.png",
       "checksums": [
         {
@@ -3249,7 +3060,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-41",
+      "SPDXID": "SPDXRef-File-35",
       "fileName": "./docs/assets/screenshots/security-review.png",
       "checksums": [
         {
@@ -3268,7 +3079,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-42",
+      "SPDXID": "SPDXRef-File-36",
       "fileName": "./docs/assets/screenshots/video-mac-launch.jpg",
       "checksums": [
         {
@@ -3287,7 +3098,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-43",
+      "SPDXID": "SPDXRef-File-37",
       "fileName": "./docs/assets/screenshots/video-report-overview.jpg",
       "checksums": [
         {
@@ -3306,7 +3117,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-44",
+      "SPDXID": "SPDXRef-File-38",
       "fileName": "./docs/assets/screenshots/video-scanner-quickstart.jpg",
       "checksums": [
         {
@@ -3325,7 +3136,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-45",
+      "SPDXID": "SPDXRef-File-39",
       "fileName": "./docs/assets/screenshots/vsan-drive-hcl-check.png",
       "checksums": [
         {
@@ -3344,7 +3155,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-46",
+      "SPDXID": "SPDXRef-File-40",
       "fileName": "./docs/assets/vcf_readiness_showcase.gif",
       "checksums": [
         {
@@ -3363,7 +3174,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-47",
+      "SPDXID": "SPDXRef-File-41",
       "fileName": "./docs/assets/vcf_readiness_showcase.webp",
       "checksums": [
         {
@@ -3382,7 +3193,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-48",
+      "SPDXID": "SPDXRef-File-42",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-app-icon.svg",
       "checksums": [
         {
@@ -3401,7 +3212,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-49",
+      "SPDXID": "SPDXRef-File-43",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-avatar.svg",
       "checksums": [
         {
@@ -3420,7 +3231,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-50",
+      "SPDXID": "SPDXRef-File-44",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-badge-lockup-reverse.svg",
       "checksums": [
         {
@@ -3439,7 +3250,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-51",
+      "SPDXID": "SPDXRef-File-45",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-badge-lockup.svg",
       "checksums": [
         {
@@ -3458,7 +3269,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-52",
+      "SPDXID": "SPDXRef-File-46",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-favicon.svg",
       "checksums": [
         {
@@ -3477,7 +3288,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-53",
+      "SPDXID": "SPDXRef-File-47",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-mark.svg",
       "checksums": [
         {
@@ -3496,7 +3307,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-54",
+      "SPDXID": "SPDXRef-File-48",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-monogram.svg",
       "checksums": [
         {
@@ -3515,7 +3326,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-55",
+      "SPDXID": "SPDXRef-File-49",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-nav.svg",
       "checksums": [
         {
@@ -3534,7 +3345,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-56",
+      "SPDXID": "SPDXRef-File-50",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-og-banner.svg",
       "checksums": [
         {
@@ -3553,7 +3364,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-57",
+      "SPDXID": "SPDXRef-File-51",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-readme-header.svg",
       "checksums": [
         {
@@ -3572,7 +3383,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-58",
+      "SPDXID": "SPDXRef-File-52",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-scan-reverse.svg",
       "checksums": [
         {
@@ -3591,7 +3402,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-59",
+      "SPDXID": "SPDXRef-File-53",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-scan.svg",
       "checksums": [
         {
@@ -3610,7 +3421,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-60",
+      "SPDXID": "SPDXRef-File-54",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-stacked.svg",
       "checksums": [
         {
@@ -3629,7 +3440,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-61",
+      "SPDXID": "SPDXRef-File-55",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-wordmark-reverse.svg",
       "checksums": [
         {
@@ -3648,7 +3459,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-62",
+      "SPDXID": "SPDXRef-File-56",
       "fileName": "./docs/branding/branding-kit/production/vcf-r-wordmark.svg",
       "checksums": [
         {
@@ -3667,7 +3478,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-63",
+      "SPDXID": "SPDXRef-File-57",
       "fileName": "./docs/redfish_oem_map.svg",
       "checksums": [
         {
@@ -3686,7 +3497,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-64",
+      "SPDXID": "SPDXRef-File-58",
       "fileName": "./docs/scg/vcf-911-bmc-controls.csv",
       "checksums": [
         {
@@ -3705,7 +3516,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-65",
+      "SPDXID": "SPDXRef-File-59",
       "fileName": "./docs/scg/vcf-911-bmc-hardening-guidance.md",
       "checksums": [
         {
@@ -3724,7 +3535,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-66",
+      "SPDXID": "SPDXRef-File-60",
       "fileName": "./docs/scg/vcf-911-redfish-audit-reference.md",
       "checksums": [
         {
@@ -3743,7 +3554,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-67",
+      "SPDXID": "SPDXRef-File-61",
       "fileName": "./docs/user_guide/00_introduction_and_toc.md",
       "checksums": [
         {
@@ -3762,7 +3573,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-68",
+      "SPDXID": "SPDXRef-File-62",
       "fileName": "./docs/user_guide/01_fleet_dashboard.md",
       "checksums": [
         {
@@ -3781,7 +3592,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-69",
+      "SPDXID": "SPDXRef-File-63",
       "fileName": "./docs/user_guide/02_detailed_inventory.md",
       "checksums": [
         {
@@ -3800,7 +3611,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-70",
+      "SPDXID": "SPDXRef-File-64",
       "fileName": "./docs/user_guide/03_host_overview_and_cards.md",
       "checksums": [
         {
@@ -3819,7 +3630,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-71",
+      "SPDXID": "SPDXRef-File-65",
       "fileName": "./docs/user_guide/04_cpu_and_memory.md",
       "checksums": [
         {
@@ -3838,7 +3649,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-72",
+      "SPDXID": "SPDXRef-File-66",
       "fileName": "./docs/user_guide/05_storage_and_nvme_smart.md",
       "checksums": [
         {
@@ -3857,7 +3668,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-73",
+      "SPDXID": "SPDXRef-File-67",
       "fileName": "./docs/user_guide/06_networking_and_tor_fc.md",
       "checksums": [
         {
@@ -3876,7 +3687,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-74",
+      "SPDXID": "SPDXRef-File-68",
       "fileName": "./docs/user_guide/07_pcie_gpus_psu_thermal.md",
       "checksums": [
         {
@@ -3895,7 +3706,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-75",
+      "SPDXID": "SPDXRef-File-69",
       "fileName": "./docs/user_guide/08_bios_and_platform.md",
       "checksums": [
         {
@@ -3914,7 +3725,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-76",
+      "SPDXID": "SPDXRef-File-70",
       "fileName": "./docs/user_guide/09_security_and_bmc_audit.md",
       "checksums": [
         {
@@ -3933,7 +3744,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-77",
+      "SPDXID": "SPDXRef-File-71",
       "fileName": "./docs/user_guide/10_firmware_os_warranty_webui.md",
       "checksums": [
         {
@@ -3952,7 +3763,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-78",
+      "SPDXID": "SPDXRef-File-72",
       "fileName": "./hcl/CPU Series_07-22-2026.csv",
       "checksums": [
         {
@@ -3971,7 +3782,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-79",
+      "SPDXID": "SPDXRef-File-73",
       "fileName": "./hcl/vcf_hcl_bundle_latest.zip",
       "checksums": [
         {
@@ -3990,7 +3801,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-80",
+      "SPDXID": "SPDXRef-File-74",
       "fileName": "./licenses/clarity-core-MIT.txt",
       "checksums": [
         {
@@ -4009,7 +3820,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-81",
+      "SPDXID": "SPDXRef-File-75",
       "fileName": "./licenses/pyvmomi/LICENSE.txt",
       "checksums": [
         {
@@ -4028,7 +3839,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-82",
+      "SPDXID": "SPDXRef-File-76",
       "fileName": "./pyproject.toml",
       "checksums": [
         {
@@ -4047,7 +3858,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-83",
+      "SPDXID": "SPDXRef-File-77",
       "fileName": "./redfish_collector.py",
       "checksums": [
         {
@@ -4066,7 +3877,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-84",
+      "SPDXID": "SPDXRef-File-78",
       "fileName": "./redfish_web.py",
       "checksums": [
         {
@@ -4085,178 +3896,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-85",
-      "fileName": "./tests/__init__.py",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "da39a3ee5e6b4b0d3255bfef95601890afd80709"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-86",
-      "fileName": "./tests/test_logging_utils.py",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "562b73e8f6d8528f95ab987c150dddd0d932e7dd558e8c47e86ae44c664e42b0"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "3b49512cb983efc8dbb08be3d961777c02d36be0"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-87",
-      "fileName": "./tests/test_no_forbidden_imports.py",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "3537aaec847a3ab555b6160f4a4b434b099dcfe0afd95bf24158e1b0ce50428a"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "e0c298828830dd4c61b24a09f0f9fbfde48a7c1b"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-88",
-      "fileName": "./tests/test_public_smoke.py",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "325283fe5a12f261c3326ffd12c3ea0a9deb4f734b3c55862cff61bc45c61923"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "0c3608c601cff957729260a6bba4a1c77008d1b6"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-89",
-      "fileName": "./tests/test_vault_crypto.py",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "95c94da82374fae4d22fd1dc2e577dc87f5f685968342a588a08a85f94c789ec"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "0701767a6d20837c773dbc6f47cdb7e2af5049e2"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-90",
-      "fileName": "./tools/README.md",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "05ae0554351908fb1234f60a5905241ed93a4d0388f8693ab9c7a4819cd2bd67"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "98662ee30080a65c1194b3eb8624f5c9a3581d87"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-91",
-      "fileName": "./tools/check_data_hygiene.py",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "eedfa3b0e666f46a2a67823f8da01447dd5a3a86b743523e2c04ec020231f977"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "97b9af31a7d280dc8f6d3292ec4de4a204ddda10"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-92",
-      "fileName": "./tools/check_version_consistency.py",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "14061f0aff4035c5a54569890dac5f030422fd84516b157661912858ce2be7ba"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "912db8cf7637388d8f4451f42794bfd6aa492722"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-93",
-      "fileName": "./tools/release_dry_run.py",
-      "checksums": [
-        {
-          "algorithm": "SHA256",
-          "checksumValue": "e0118eb344846fc1c22769d70660e0e26393d45b13984bfb569a17f3a6547a6d"
-        },
-        {
-          "algorithm": "SHA1",
-          "checksumValue": "e5f392133dcf6d336d930e886cd829cb417a1e9d"
-        }
-      ],
-      "licenseConcluded": "NOASSERTION",
-      "licenseInfoInFiles": [
-        "NOASSERTION"
-      ],
-      "copyrightText": "NOASSERTION"
-    },
-    {
-      "SPDXID": "SPDXRef-File-94",
+      "SPDXID": "SPDXRef-File-79",
       "fileName": "./vcf_hci/README.md",
       "checksums": [
         {
@@ -4275,7 +3915,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-95",
+      "SPDXID": "SPDXRef-File-80",
       "fileName": "./vcf_hci/__init__.py",
       "checksums": [
         {
@@ -4294,7 +3934,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-96",
+      "SPDXID": "SPDXRef-File-81",
       "fileName": "./vcf_hci/__main__.py",
       "checksums": [
         {
@@ -4313,7 +3953,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-97",
+      "SPDXID": "SPDXRef-File-82",
       "fileName": "./vcf_hci/_vendor/__init__.py",
       "checksums": [
         {
@@ -4332,7 +3972,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-98",
+      "SPDXID": "SPDXRef-File-83",
       "fileName": "./vcf_hci/_vendor/pyvmomi-9.0.0.0-py3-none-any.whl",
       "checksums": [
         {
@@ -4351,7 +3991,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-99",
+      "SPDXID": "SPDXRef-File-84",
       "fileName": "./vcf_hci/bcg_links.py",
       "checksums": [
         {
@@ -4370,7 +4010,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-100",
+      "SPDXID": "SPDXRef-File-85",
       "fileName": "./vcf_hci/bios/__init__.py",
       "checksums": [
         {
@@ -4389,7 +4029,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-101",
+      "SPDXID": "SPDXRef-File-86",
       "fileName": "./vcf_hci/bios/advisories.py",
       "checksums": [
         {
@@ -4408,7 +4048,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-102",
+      "SPDXID": "SPDXRef-File-87",
       "fileName": "./vcf_hci/bios/cisco_baseline.py",
       "checksums": [
         {
@@ -4427,7 +4067,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-103",
+      "SPDXID": "SPDXRef-File-88",
       "fileName": "./vcf_hci/bios/dell_baseline.py",
       "checksums": [
         {
@@ -4446,7 +4086,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-104",
+      "SPDXID": "SPDXRef-File-89",
       "fileName": "./vcf_hci/bios/dell_rules.py",
       "checksums": [
         {
@@ -4465,7 +4105,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-105",
+      "SPDXID": "SPDXRef-File-90",
       "fileName": "./vcf_hci/bios/generic_baseline.py",
       "checksums": [
         {
@@ -4484,7 +4124,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-106",
+      "SPDXID": "SPDXRef-File-91",
       "fileName": "./vcf_hci/bios/hpe_baseline.py",
       "checksums": [
         {
@@ -4503,7 +4143,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-107",
+      "SPDXID": "SPDXRef-File-92",
       "fileName": "./vcf_hci/bios/lenovo_baseline.py",
       "checksums": [
         {
@@ -4522,7 +4162,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-108",
+      "SPDXID": "SPDXRef-File-93",
       "fileName": "./vcf_hci/bios/power_modes.py",
       "checksums": [
         {
@@ -4541,7 +4181,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-109",
+      "SPDXID": "SPDXRef-File-94",
       "fileName": "./vcf_hci/bios/ras_modes.py",
       "checksums": [
         {
@@ -4560,7 +4200,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-110",
+      "SPDXID": "SPDXRef-File-95",
       "fileName": "./vcf_hci/bios/recommend.py",
       "checksums": [
         {
@@ -4579,7 +4219,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-111",
+      "SPDXID": "SPDXRef-File-96",
       "fileName": "./vcf_hci/bios/security.py",
       "checksums": [
         {
@@ -4598,7 +4238,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-112",
+      "SPDXID": "SPDXRef-File-97",
       "fileName": "./vcf_hci/bios/x2apic.py",
       "checksums": [
         {
@@ -4617,7 +4257,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-113",
+      "SPDXID": "SPDXRef-File-98",
       "fileName": "./vcf_hci/branding.py",
       "checksums": [
         {
@@ -4636,7 +4276,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-114",
+      "SPDXID": "SPDXRef-File-99",
       "fileName": "./vcf_hci/capture_replay.py",
       "checksums": [
         {
@@ -4655,7 +4295,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-115",
+      "SPDXID": "SPDXRef-File-100",
       "fileName": "./vcf_hci/clarity_assets.py",
       "checksums": [
         {
@@ -4674,7 +4314,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-116",
+      "SPDXID": "SPDXRef-File-101",
       "fileName": "./vcf_hci/cli.py",
       "checksums": [
         {
@@ -4693,7 +4333,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-117",
+      "SPDXID": "SPDXRef-File-102",
       "fileName": "./vcf_hci/code_metadata.py",
       "checksums": [
         {
@@ -4712,7 +4352,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-118",
+      "SPDXID": "SPDXRef-File-103",
       "fileName": "./vcf_hci/collector/README.md",
       "checksums": [
         {
@@ -4731,7 +4371,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-119",
+      "SPDXID": "SPDXRef-File-104",
       "fileName": "./vcf_hci/collector/SCANNING_OPTIMIZATIONS.md",
       "checksums": [
         {
@@ -4750,7 +4390,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-120",
+      "SPDXID": "SPDXRef-File-105",
       "fileName": "./vcf_hci/collector/__init__.py",
       "checksums": [
         {
@@ -4769,7 +4409,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-121",
+      "SPDXID": "SPDXRef-File-106",
       "fileName": "./vcf_hci/collector/async_helpers.py",
       "checksums": [
         {
@@ -4788,7 +4428,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-122",
+      "SPDXID": "SPDXRef-File-107",
       "fileName": "./vcf_hci/collector/base.py",
       "checksums": [
         {
@@ -4807,7 +4447,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-123",
+      "SPDXID": "SPDXRef-File-108",
       "fileName": "./vcf_hci/collector/collect_bmc_security.py",
       "checksums": [
         {
@@ -4826,7 +4466,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-124",
+      "SPDXID": "SPDXRef-File-109",
       "fileName": "./vcf_hci/collector/collect_gpu.py",
       "checksums": [
         {
@@ -4845,7 +4485,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-125",
+      "SPDXID": "SPDXRef-File-110",
       "fileName": "./vcf_hci/collector/collect_logs.py",
       "checksums": [
         {
@@ -4864,7 +4504,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-126",
+      "SPDXID": "SPDXRef-File-111",
       "fileName": "./vcf_hci/collector/collect_network.py",
       "checksums": [
         {
@@ -4883,7 +4523,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-127",
+      "SPDXID": "SPDXRef-File-112",
       "fileName": "./vcf_hci/collector/collect_power.py",
       "checksums": [
         {
@@ -4902,7 +4542,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-128",
+      "SPDXID": "SPDXRef-File-113",
       "fileName": "./vcf_hci/collector/collect_storage.py",
       "checksums": [
         {
@@ -4921,7 +4561,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-129",
+      "SPDXID": "SPDXRef-File-114",
       "fileName": "./vcf_hci/collector/collect_storage_drive.py",
       "checksums": [
         {
@@ -4940,7 +4580,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-130",
+      "SPDXID": "SPDXRef-File-115",
       "fileName": "./vcf_hci/collector/collect_system.py",
       "checksums": [
         {
@@ -4959,7 +4599,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-131",
+      "SPDXID": "SPDXRef-File-116",
       "fileName": "./vcf_hci/collector/collect_telemetry.py",
       "checksums": [
         {
@@ -4978,7 +4618,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-132",
+      "SPDXID": "SPDXRef-File-117",
       "fileName": "./vcf_hci/collector/contracts.py",
       "checksums": [
         {
@@ -4997,7 +4637,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-133",
+      "SPDXID": "SPDXRef-File-118",
       "fileName": "./vcf_hci/collector/crawler.py",
       "checksums": [
         {
@@ -5016,7 +4656,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-134",
+      "SPDXID": "SPDXRef-File-119",
       "fileName": "./vcf_hci/collector/discovery.py",
       "checksums": [
         {
@@ -5035,7 +4675,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-135",
+      "SPDXID": "SPDXRef-File-120",
       "fileName": "./vcf_hci/collector/drive_identity.py",
       "checksums": [
         {
@@ -5054,7 +4694,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-136",
+      "SPDXID": "SPDXRef-File-121",
       "fileName": "./vcf_hci/collector/drive_telemetry.py",
       "checksums": [
         {
@@ -5073,7 +4713,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-137",
+      "SPDXID": "SPDXRef-File-122",
       "fileName": "./vcf_hci/collector/drive_topology.py",
       "checksums": [
         {
@@ -5092,7 +4732,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-138",
+      "SPDXID": "SPDXRef-File-123",
       "fileName": "./vcf_hci/collector/fc_plus.py",
       "checksums": [
         {
@@ -5111,7 +4751,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-139",
+      "SPDXID": "SPDXRef-File-124",
       "fileName": "./vcf_hci/collector/hardware_findings.py",
       "checksums": [
         {
@@ -5130,7 +4770,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-140",
+      "SPDXID": "SPDXRef-File-125",
       "fileName": "./vcf_hci/collector/http_session.py",
       "checksums": [
         {
@@ -5149,7 +4789,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-141",
+      "SPDXID": "SPDXRef-File-126",
       "fileName": "./vcf_hci/collector/metrics_fetch.py",
       "checksums": [
         {
@@ -5168,7 +4808,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-142",
+      "SPDXID": "SPDXRef-File-127",
       "fileName": "./vcf_hci/collector/network_identity.py",
       "checksums": [
         {
@@ -5187,7 +4827,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-143",
+      "SPDXID": "SPDXRef-File-128",
       "fileName": "./vcf_hci/collector/network_members.py",
       "checksums": [
         {
@@ -5206,7 +4846,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-144",
+      "SPDXID": "SPDXRef-File-129",
       "fileName": "./vcf_hci/collector/network_ports.py",
       "checksums": [
         {
@@ -5225,7 +4865,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-145",
+      "SPDXID": "SPDXRef-File-130",
       "fileName": "./vcf_hci/collector/network_resources.py",
       "checksums": [
         {
@@ -5244,7 +4884,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-146",
+      "SPDXID": "SPDXRef-File-131",
       "fileName": "./vcf_hci/collector/oem/__init__.py",
       "checksums": [
         {
@@ -5263,7 +4903,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-147",
+      "SPDXID": "SPDXRef-File-132",
       "fileName": "./vcf_hci/collector/oem/asrock.py",
       "checksums": [
         {
@@ -5282,7 +4922,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-148",
+      "SPDXID": "SPDXRef-File-133",
       "fileName": "./vcf_hci/collector/oem/cisco.py",
       "checksums": [
         {
@@ -5301,7 +4941,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-149",
+      "SPDXID": "SPDXRef-File-134",
       "fileName": "./vcf_hci/collector/oem/dell.py",
       "checksums": [
         {
@@ -5320,7 +4960,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-150",
+      "SPDXID": "SPDXRef-File-135",
       "fileName": "./vcf_hci/collector/oem/dell_storage.py",
       "checksums": [
         {
@@ -5339,7 +4979,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-151",
+      "SPDXID": "SPDXRef-File-136",
       "fileName": "./vcf_hci/collector/oem/generic.py",
       "checksums": [
         {
@@ -5358,7 +4998,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-152",
+      "SPDXID": "SPDXRef-File-137",
       "fileName": "./vcf_hci/collector/oem/gigabyte.py",
       "checksums": [
         {
@@ -5377,7 +5017,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-153",
+      "SPDXID": "SPDXRef-File-138",
       "fileName": "./vcf_hci/collector/oem/hpe.py",
       "checksums": [
         {
@@ -5396,7 +5036,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-154",
+      "SPDXID": "SPDXRef-File-139",
       "fileName": "./vcf_hci/collector/oem/intel.py",
       "checksums": [
         {
@@ -5415,7 +5055,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-155",
+      "SPDXID": "SPDXRef-File-140",
       "fileName": "./vcf_hci/collector/oem/lenovo.py",
       "checksums": [
         {
@@ -5434,7 +5074,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-156",
+      "SPDXID": "SPDXRef-File-141",
       "fileName": "./vcf_hci/collector/oem/quanta.py",
       "checksums": [
         {
@@ -5453,7 +5093,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-157",
+      "SPDXID": "SPDXRef-File-142",
       "fileName": "./vcf_hci/collector/oem/supermicro.py",
       "checksums": [
         {
@@ -5472,7 +5112,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-158",
+      "SPDXID": "SPDXRef-File-143",
       "fileName": "./vcf_hci/collector/oem/supermicro_pcie.py",
       "checksums": [
         {
@@ -5491,7 +5131,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-159",
+      "SPDXID": "SPDXRef-File-144",
       "fileName": "./vcf_hci/collector/ops_collect.py",
       "checksums": [
         {
@@ -5510,7 +5150,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-160",
+      "SPDXID": "SPDXRef-File-145",
       "fileName": "./vcf_hci/collector/os_eval.py",
       "checksums": [
         {
@@ -5529,7 +5169,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-161",
+      "SPDXID": "SPDXRef-File-146",
       "fileName": "./vcf_hci/collector/pci_utils.py",
       "checksums": [
         {
@@ -5548,7 +5188,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-162",
+      "SPDXID": "SPDXRef-File-147",
       "fileName": "./vcf_hci/collector/system_boot.py",
       "checksums": [
         {
@@ -5567,7 +5207,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-163",
+      "SPDXID": "SPDXRef-File-148",
       "fileName": "./vcf_hci/collector/system_cpu.py",
       "checksums": [
         {
@@ -5586,7 +5226,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-164",
+      "SPDXID": "SPDXRef-File-149",
       "fileName": "./vcf_hci/collector/system_identity.py",
       "checksums": [
         {
@@ -5605,7 +5245,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-165",
+      "SPDXID": "SPDXRef-File-150",
       "fileName": "./vcf_hci/compat/__init__.py",
       "checksums": [
         {
@@ -5624,7 +5264,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-166",
+      "SPDXID": "SPDXRef-File-151",
       "fileName": "./vcf_hci/compat/bios_boot.py",
       "checksums": [
         {
@@ -5643,7 +5283,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-167",
+      "SPDXID": "SPDXRef-File-152",
       "fileName": "./vcf_hci/compat/chassis.py",
       "checksums": [
         {
@@ -5662,7 +5302,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-168",
+      "SPDXID": "SPDXRef-File-153",
       "fileName": "./vcf_hci/compat/cpu.py",
       "checksums": [
         {
@@ -5681,7 +5321,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-169",
+      "SPDXID": "SPDXRef-File-154",
       "fileName": "./vcf_hci/compat/dell_eems.py",
       "checksums": [
         {
@@ -5700,7 +5340,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-170",
+      "SPDXID": "SPDXRef-File-155",
       "fileName": "./vcf_hci/compat/engine.py",
       "checksums": [
         {
@@ -5719,7 +5359,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-171",
+      "SPDXID": "SPDXRef-File-156",
       "fileName": "./vcf_hci/compat/firmware.py",
       "checksums": [
         {
@@ -5738,7 +5378,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-172",
+      "SPDXID": "SPDXRef-File-157",
       "fileName": "./vcf_hci/compat/firmware_currency.py",
       "checksums": [
         {
@@ -5757,7 +5397,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-173",
+      "SPDXID": "SPDXRef-File-158",
       "fileName": "./vcf_hci/compat/memory.py",
       "checksums": [
         {
@@ -5776,7 +5416,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-174",
+      "SPDXID": "SPDXRef-File-159",
       "fileName": "./vcf_hci/compat/npar.py",
       "checksums": [
         {
@@ -5795,7 +5435,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-175",
+      "SPDXID": "SPDXRef-File-160",
       "fileName": "./vcf_hci/compat/pci.py",
       "checksums": [
         {
@@ -5814,7 +5454,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-176",
+      "SPDXID": "SPDXRef-File-161",
       "fileName": "./vcf_hci/compat/vsan.py",
       "checksums": [
         {
@@ -5833,7 +5473,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-177",
+      "SPDXID": "SPDXRef-File-162",
       "fileName": "./vcf_hci/compat_engine.py",
       "checksums": [
         {
@@ -5852,7 +5492,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-178",
+      "SPDXID": "SPDXRef-File-163",
       "fileName": "./vcf_hci/constants.py",
       "checksums": [
         {
@@ -5871,7 +5511,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-179",
+      "SPDXID": "SPDXRef-File-164",
       "fileName": "./vcf_hci/creds_stdin.py",
       "checksums": [
         {
@@ -5890,7 +5530,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-180",
+      "SPDXID": "SPDXRef-File-165",
       "fileName": "./vcf_hci/drive_counters.py",
       "checksums": [
         {
@@ -5909,7 +5549,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-181",
+      "SPDXID": "SPDXRef-File-166",
       "fileName": "./vcf_hci/enrichment.py",
       "checksums": [
         {
@@ -5928,7 +5568,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-182",
+      "SPDXID": "SPDXRef-File-167",
       "fileName": "./vcf_hci/enrichment_steps/README.md",
       "checksums": [
         {
@@ -5947,7 +5587,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-183",
+      "SPDXID": "SPDXRef-File-168",
       "fileName": "./vcf_hci/enrichment_steps/__init__.py",
       "checksums": [
         {
@@ -5966,7 +5606,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-184",
+      "SPDXID": "SPDXRef-File-169",
       "fileName": "./vcf_hci/enrichment_steps/bios.py",
       "checksums": [
         {
@@ -5985,7 +5625,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-185",
+      "SPDXID": "SPDXRef-File-170",
       "fileName": "./vcf_hci/enrichment_steps/findings.py",
       "checksums": [
         {
@@ -6004,7 +5644,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-186",
+      "SPDXID": "SPDXRef-File-171",
       "fileName": "./vcf_hci/enrichment_steps/network.py",
       "checksums": [
         {
@@ -6023,7 +5663,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-187",
+      "SPDXID": "SPDXRef-File-172",
       "fileName": "./vcf_hci/enrichment_steps/pcie.py",
       "checksums": [
         {
@@ -6042,7 +5682,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-188",
+      "SPDXID": "SPDXRef-File-173",
       "fileName": "./vcf_hci/enrichment_steps/security.py",
       "checksums": [
         {
@@ -6061,7 +5701,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-189",
+      "SPDXID": "SPDXRef-File-174",
       "fileName": "./vcf_hci/enrichment_steps/storage.py",
       "checksums": [
         {
@@ -6080,7 +5720,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-190",
+      "SPDXID": "SPDXRef-File-175",
       "fileName": "./vcf_hci/enrichment_steps/system.py",
       "checksums": [
         {
@@ -6099,7 +5739,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-191",
+      "SPDXID": "SPDXRef-File-176",
       "fileName": "./vcf_hci/fc_inventory.py",
       "checksums": [
         {
@@ -6118,7 +5758,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-192",
+      "SPDXID": "SPDXRef-File-177",
       "fileName": "./vcf_hci/fleet_discovery.py",
       "checksums": [
         {
@@ -6137,7 +5777,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-193",
+      "SPDXID": "SPDXRef-File-178",
       "fileName": "./vcf_hci/fleet_library.py",
       "checksums": [
         {
@@ -6156,7 +5796,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-194",
+      "SPDXID": "SPDXRef-File-179",
       "fileName": "./vcf_hci/gpu_label.py",
       "checksums": [
         {
@@ -6175,7 +5815,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-195",
+      "SPDXID": "SPDXRef-File-180",
       "fileName": "./vcf_hci/hcl/README.md",
       "checksums": [
         {
@@ -6194,7 +5834,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-196",
+      "SPDXID": "SPDXRef-File-181",
       "fileName": "./vcf_hci/hcl/__init__.py",
       "checksums": [
         {
@@ -6213,7 +5853,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-197",
+      "SPDXID": "SPDXRef-File-182",
       "fileName": "./vcf_hci/hcl/bundle_manager.py",
       "checksums": [
         {
@@ -6232,7 +5872,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-198",
+      "SPDXID": "SPDXRef-File-183",
       "fileName": "./vcf_hci/hcl/consumer_drives.py",
       "checksums": [
         {
@@ -6251,7 +5891,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-199",
+      "SPDXID": "SPDXRef-File-184",
       "fileName": "./vcf_hci/hcl/cross_reference.py",
       "checksums": [
         {
@@ -6270,7 +5910,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-200",
+      "SPDXID": "SPDXRef-File-185",
       "fileName": "./vcf_hci/hcl/export_bundle.py",
       "checksums": [
         {
@@ -6289,7 +5929,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-201",
+      "SPDXID": "SPDXRef-File-186",
       "fileName": "./vcf_hci/hcl/io_nics.json",
       "checksums": [
         {
@@ -6308,7 +5948,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-202",
+      "SPDXID": "SPDXRef-File-187",
       "fileName": "./vcf_hci/hcl/loader.py",
       "checksums": [
         {
@@ -6327,7 +5967,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-203",
+      "SPDXID": "SPDXRef-File-188",
       "fileName": "./vcf_hci/hcl/memory_tiering.py",
       "checksums": [
         {
@@ -6346,7 +5986,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-204",
+      "SPDXID": "SPDXRef-File-189",
       "fileName": "./vcf_hci/hcl/memory_tiering_catalog.py",
       "checksums": [
         {
@@ -6365,7 +6005,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-205",
+      "SPDXID": "SPDXRef-File-190",
       "fileName": "./vcf_hci/hcl/memory_tiering_data.py",
       "checksums": [
         {
@@ -6384,7 +6024,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-206",
+      "SPDXID": "SPDXRef-File-191",
       "fileName": "./vcf_hci/hcl/packaged_catalog.py",
       "checksums": [
         {
@@ -6403,7 +6043,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-207",
+      "SPDXID": "SPDXRef-File-192",
       "fileName": "./vcf_hci/logging_utils.py",
       "checksums": [
         {
@@ -6422,7 +6062,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-208",
+      "SPDXID": "SPDXRef-File-193",
       "fileName": "./vcf_hci/network_partitioning.py",
       "checksums": [
         {
@@ -6441,7 +6081,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-209",
+      "SPDXID": "SPDXRef-File-194",
       "fileName": "./vcf_hci/obfuscation.py",
       "checksums": [
         {
@@ -6460,7 +6100,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-210",
+      "SPDXID": "SPDXRef-File-195",
       "fileName": "./vcf_hci/plugins/__init__.py",
       "checksums": [
         {
@@ -6479,7 +6119,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-211",
+      "SPDXID": "SPDXRef-File-196",
       "fileName": "./vcf_hci/plugins/appliance_runner.py",
       "checksums": [
         {
@@ -6498,7 +6138,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-212",
+      "SPDXID": "SPDXRef-File-197",
       "fileName": "./vcf_hci/plugins/esxi_usb.py",
       "checksums": [
         {
@@ -6517,7 +6157,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-213",
+      "SPDXID": "SPDXRef-File-198",
       "fileName": "./vcf_hci/plugins/lab_installer_package.py",
       "checksums": [
         {
@@ -6536,7 +6176,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-214",
+      "SPDXID": "SPDXRef-File-199",
       "fileName": "./vcf_hci/plugins/mtat/__init__.py",
       "checksums": [
         {
@@ -6555,7 +6195,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-215",
+      "SPDXID": "SPDXRef-File-200",
       "fileName": "./vcf_hci/plugins/mtat/assess.py",
       "checksums": [
         {
@@ -6574,7 +6214,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-216",
+      "SPDXID": "SPDXRef-File-201",
       "fileName": "./vcf_hci/plugins/mtat/constants.py",
       "checksums": [
         {
@@ -6593,7 +6233,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-217",
+      "SPDXID": "SPDXRef-File-202",
       "fileName": "./vcf_hci/plugins/mtat/csv_export.py",
       "checksums": [
         {
@@ -6612,7 +6252,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-218",
+      "SPDXID": "SPDXRef-File-203",
       "fileName": "./vcf_hci/plugins/mtat/diagnostics.py",
       "checksums": [
         {
@@ -6631,7 +6271,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-219",
+      "SPDXID": "SPDXRef-File-204",
       "fileName": "./vcf_hci/plugins/mtat/eligibility.py",
       "checksums": [
         {
@@ -6650,7 +6290,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-220",
+      "SPDXID": "SPDXRef-File-205",
       "fileName": "./vcf_hci/plugins/mtat/hardware_gate.py",
       "checksums": [
         {
@@ -6669,7 +6309,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-221",
+      "SPDXID": "SPDXRef-File-206",
       "fileName": "./vcf_hci/plugins/mtat/intervals.py",
       "checksums": [
         {
@@ -6688,7 +6328,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-222",
+      "SPDXID": "SPDXRef-File-207",
       "fileName": "./vcf_hci/plugins/mtat/lifecycle.py",
       "checksums": [
         {
@@ -6707,7 +6347,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-223",
+      "SPDXID": "SPDXRef-File-208",
       "fileName": "./vcf_hci/plugins/mtat/limits.py",
       "checksums": [
         {
@@ -6726,7 +6366,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-224",
+      "SPDXID": "SPDXRef-File-209",
       "fileName": "./vcf_hci/plugins/mtat/manifest.py",
       "checksums": [
         {
@@ -6745,7 +6385,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-225",
+      "SPDXID": "SPDXRef-File-210",
       "fileName": "./vcf_hci/plugins/mtat/models.py",
       "checksums": [
         {
@@ -6764,7 +6404,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-226",
+      "SPDXID": "SPDXRef-File-211",
       "fileName": "./vcf_hci/plugins/mtat/numbers.py",
       "checksums": [
         {
@@ -6783,7 +6423,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-227",
+      "SPDXID": "SPDXRef-File-212",
       "fileName": "./vcf_hci/plugins/mtat/operations_columns.py",
       "checksums": [
         {
@@ -6802,7 +6442,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-228",
+      "SPDXID": "SPDXRef-File-213",
       "fileName": "./vcf_hci/plugins/mtat/operations_ranges.py",
       "checksums": [
         {
@@ -6821,7 +6461,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-229",
+      "SPDXID": "SPDXRef-File-214",
       "fileName": "./vcf_hci/plugins/mtat/reporting.py",
       "checksums": [
         {
@@ -6840,7 +6480,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-230",
+      "SPDXID": "SPDXRef-File-215",
       "fileName": "./vcf_hci/plugins/mtat/series.py",
       "checksums": [
         {
@@ -6859,7 +6499,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-231",
+      "SPDXID": "SPDXRef-File-216",
       "fileName": "./vcf_hci/plugins/mtat/sources/__init__.py",
       "checksums": [
         {
@@ -6878,7 +6518,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-232",
+      "SPDXID": "SPDXRef-File-217",
       "fileName": "./vcf_hci/plugins/mtat/sources/base.py",
       "checksums": [
         {
@@ -6897,7 +6537,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-233",
+      "SPDXID": "SPDXRef-File-218",
       "fileName": "./vcf_hci/plugins/mtat/sources/operations_rest.py",
       "checksums": [
         {
@@ -6916,7 +6556,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-234",
+      "SPDXID": "SPDXRef-File-219",
       "fileName": "./vcf_hci/plugins/mtat/sources/operations_xlsx.py",
       "checksums": [
         {
@@ -6935,7 +6575,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-235",
+      "SPDXID": "SPDXRef-File-220",
       "fileName": "./vcf_hci/plugins/mtat/sources/vcenter.py",
       "checksums": [
         {
@@ -6954,7 +6594,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-236",
+      "SPDXID": "SPDXRef-File-221",
       "fileName": "./vcf_hci/plugins/mtat/tiering.py",
       "checksums": [
         {
@@ -6973,7 +6613,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-237",
+      "SPDXID": "SPDXRef-File-222",
       "fileName": "./vcf_hci/plugins/mtat/tls.py",
       "checksums": [
         {
@@ -6992,7 +6632,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-238",
+      "SPDXID": "SPDXRef-File-223",
       "fileName": "./vcf_hci/plugins/mtat/vendor.py",
       "checksums": [
         {
@@ -7011,7 +6651,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-239",
+      "SPDXID": "SPDXRef-File-224",
       "fileName": "./vcf_hci/plugins/mtat_package.py",
       "checksums": [
         {
@@ -7030,7 +6670,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-240",
+      "SPDXID": "SPDXRef-File-225",
       "fileName": "./vcf_hci/plugins/mtat_runtime.py",
       "checksums": [
         {
@@ -7049,7 +6689,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-241",
+      "SPDXID": "SPDXRef-File-226",
       "fileName": "./vcf_hci/plugins/remote_vdt.py",
       "checksums": [
         {
@@ -7068,7 +6708,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-242",
+      "SPDXID": "SPDXRef-File-227",
       "fileName": "./vcf_hci/plugins/vcenter_probe.py",
       "checksums": [
         {
@@ -7087,7 +6727,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-243",
+      "SPDXID": "SPDXRef-File-228",
       "fileName": "./vcf_hci/plugins/vdt.py",
       "checksums": [
         {
@@ -7106,7 +6746,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-244",
+      "SPDXID": "SPDXRef-File-229",
       "fileName": "./vcf_hci/plugins/vdt_install.py",
       "checksums": [
         {
@@ -7125,7 +6765,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-245",
+      "SPDXID": "SPDXRef-File-230",
       "fileName": "./vcf_hci/plugins/vinv/README.md",
       "checksums": [
         {
@@ -7144,7 +6784,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-246",
+      "SPDXID": "SPDXRef-File-231",
       "fileName": "./vcf_hci/plugins/vinv/__init__.py",
       "checksums": [
         {
@@ -7163,7 +6803,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-247",
+      "SPDXID": "SPDXRef-File-232",
       "fileName": "./vcf_hci/plugins/vinv/constants.py",
       "checksums": [
         {
@@ -7182,7 +6822,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-248",
+      "SPDXID": "SPDXRef-File-233",
       "fileName": "./vcf_hci/plugins/vinv/lifecycle.py",
       "checksums": [
         {
@@ -7201,7 +6841,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-249",
+      "SPDXID": "SPDXRef-File-234",
       "fileName": "./vcf_hci/plugins/vinv/limits.py",
       "checksums": [
         {
@@ -7220,7 +6860,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-250",
+      "SPDXID": "SPDXRef-File-235",
       "fileName": "./vcf_hci/plugins/vinv/models.py",
       "checksums": [
         {
@@ -7239,7 +6879,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-251",
+      "SPDXID": "SPDXRef-File-236",
       "fileName": "./vcf_hci/plugins/vinv/obfuscate.py",
       "checksums": [
         {
@@ -7258,7 +6898,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-252",
+      "SPDXID": "SPDXRef-File-237",
       "fileName": "./vcf_hci/plugins/vinv/parity.py",
       "checksums": [
         {
@@ -7277,7 +6917,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-253",
+      "SPDXID": "SPDXRef-File-238",
       "fileName": "./vcf_hci/plugins/vinv/reconcile.py",
       "checksums": [
         {
@@ -7296,7 +6936,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-254",
+      "SPDXID": "SPDXRef-File-239",
       "fileName": "./vcf_hci/plugins/vinv/report_bridge.py",
       "checksums": [
         {
@@ -7315,7 +6955,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-255",
+      "SPDXID": "SPDXRef-File-240",
       "fileName": "./vcf_hci/plugins/vinv/schema.py",
       "checksums": [
         {
@@ -7334,7 +6974,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-256",
+      "SPDXID": "SPDXRef-File-241",
       "fileName": "./vcf_hci/plugins/vinv/sources/__init__.py",
       "checksums": [
         {
@@ -7353,7 +6993,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-257",
+      "SPDXID": "SPDXRef-File-242",
       "fileName": "./vcf_hci/plugins/vinv/sources/diagnostics.py",
       "checksums": [
         {
@@ -7372,7 +7012,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-258",
+      "SPDXID": "SPDXRef-File-243",
       "fileName": "./vcf_hci/plugins/vinv/sources/vcenter.py",
       "checksums": [
         {
@@ -7391,7 +7031,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-259",
+      "SPDXID": "SPDXRef-File-244",
       "fileName": "./vcf_hci/plugins/vinv/sources/vcenter_rows.py",
       "checksums": [
         {
@@ -7410,7 +7050,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-260",
+      "SPDXID": "SPDXRef-File-245",
       "fileName": "./vcf_hci/plugins/vinv/xlsx_io.py",
       "checksums": [
         {
@@ -7429,7 +7069,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-261",
+      "SPDXID": "SPDXRef-File-246",
       "fileName": "./vcf_hci/protocol.py",
       "checksums": [
         {
@@ -7448,7 +7088,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-262",
+      "SPDXID": "SPDXRef-File-247",
       "fileName": "./vcf_hci/regeneration_input.py",
       "checksums": [
         {
@@ -7467,7 +7107,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-263",
+      "SPDXID": "SPDXRef-File-248",
       "fileName": "./vcf_hci/remote/__init__.py",
       "checksums": [
         {
@@ -7486,7 +7126,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-264",
+      "SPDXID": "SPDXRef-File-249",
       "fileName": "./vcf_hci/remote/esxi_broker.py",
       "checksums": [
         {
@@ -7505,7 +7145,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-265",
+      "SPDXID": "SPDXRef-File-250",
       "fileName": "./vcf_hci/remote/esxi_usb_scanner.py",
       "checksums": [
         {
@@ -7524,7 +7164,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-266",
+      "SPDXID": "SPDXRef-File-251",
       "fileName": "./vcf_hci/remote/executor.py",
       "checksums": [
         {
@@ -7543,7 +7183,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-267",
+      "SPDXID": "SPDXRef-File-252",
       "fileName": "./vcf_hci/remote/guardrails.py",
       "checksums": [
         {
@@ -7562,7 +7202,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-268",
+      "SPDXID": "SPDXRef-File-253",
       "fileName": "./vcf_hci/remote/orchestrator.py",
       "checksums": [
         {
@@ -7581,7 +7221,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-269",
+      "SPDXID": "SPDXRef-File-254",
       "fileName": "./vcf_hci/remote/progress.py",
       "checksums": [
         {
@@ -7600,7 +7240,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-270",
+      "SPDXID": "SPDXRef-File-255",
       "fileName": "./vcf_hci/remote/ssh_policy.py",
       "checksums": [
         {
@@ -7619,7 +7259,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-271",
+      "SPDXID": "SPDXRef-File-256",
       "fileName": "./vcf_hci/remote/ssh_target.py",
       "checksums": [
         {
@@ -7638,7 +7278,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-272",
+      "SPDXID": "SPDXRef-File-257",
       "fileName": "./vcf_hci/report/README.md",
       "checksums": [
         {
@@ -7657,7 +7297,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-273",
+      "SPDXID": "SPDXRef-File-258",
       "fileName": "./vcf_hci/report/__init__.py",
       "checksums": [
         {
@@ -7676,7 +7316,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-274",
+      "SPDXID": "SPDXRef-File-259",
       "fileName": "./vcf_hci/report/clarity.py",
       "checksums": [
         {
@@ -7695,7 +7335,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-275",
+      "SPDXID": "SPDXRef-File-260",
       "fileName": "./vcf_hci/report/components.py",
       "checksums": [
         {
@@ -7714,7 +7354,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-276",
+      "SPDXID": "SPDXRef-File-261",
       "fileName": "./vcf_hci/report/csv_export.py",
       "checksums": [
         {
@@ -7733,7 +7373,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-277",
+      "SPDXID": "SPDXRef-File-262",
       "fileName": "./vcf_hci/report/disclosures.py",
       "checksums": [
         {
@@ -7752,7 +7392,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-278",
+      "SPDXID": "SPDXRef-File-263",
       "fileName": "./vcf_hci/report/drive_alerts.py",
       "checksums": [
         {
@@ -7771,7 +7411,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-279",
+      "SPDXID": "SPDXRef-File-264",
       "fileName": "./vcf_hci/report/evidence_inventory.py",
       "checksums": [
         {
@@ -7790,7 +7430,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-280",
+      "SPDXID": "SPDXRef-File-265",
       "fileName": "./vcf_hci/report/excel_export.py",
       "checksums": [
         {
@@ -7809,7 +7449,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-281",
+      "SPDXID": "SPDXRef-File-266",
       "fileName": "./vcf_hci/report/executive.py",
       "checksums": [
         {
@@ -7828,7 +7468,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-282",
+      "SPDXID": "SPDXRef-File-267",
       "fileName": "./vcf_hci/report/explorer_link.py",
       "checksums": [
         {
@@ -7847,7 +7487,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-283",
+      "SPDXID": "SPDXRef-File-268",
       "fileName": "./vcf_hci/report/firmware_identity.py",
       "checksums": [
         {
@@ -7866,7 +7506,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-284",
+      "SPDXID": "SPDXRef-File-269",
       "fileName": "./vcf_hci/report/firmware_readiness.py",
       "checksums": [
         {
@@ -7885,7 +7525,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-285",
+      "SPDXID": "SPDXRef-File-270",
       "fileName": "./vcf_hci/report/fleet/__init__.py",
       "checksums": [
         {
@@ -7904,7 +7544,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-286",
+      "SPDXID": "SPDXRef-File-271",
       "fileName": "./vcf_hci/report/fleet/combined.py",
       "checksums": [
         {
@@ -7923,7 +7563,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-287",
+      "SPDXID": "SPDXRef-File-272",
       "fileName": "./vcf_hci/report/fleet/combined_assets.py",
       "checksums": [
         {
@@ -7942,7 +7582,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-288",
+      "SPDXID": "SPDXRef-File-273",
       "fileName": "./vcf_hci/report/fleet/combined_data.py",
       "checksums": [
         {
@@ -7961,7 +7601,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-289",
+      "SPDXID": "SPDXRef-File-274",
       "fileName": "./vcf_hci/report/fleet/combined_hosts.py",
       "checksums": [
         {
@@ -7980,7 +7620,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-290",
+      "SPDXID": "SPDXRef-File-275",
       "fileName": "./vcf_hci/report/fleet/escape.py",
       "checksums": [
         {
@@ -7999,7 +7639,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-291",
+      "SPDXID": "SPDXRef-File-276",
       "fileName": "./vcf_hci/report/fleet/fc_matrix.py",
       "checksums": [
         {
@@ -8018,7 +7658,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-292",
+      "SPDXID": "SPDXRef-File-277",
       "fileName": "./vcf_hci/report/fleet/inventory/__init__.py",
       "checksums": [
         {
@@ -8037,7 +7677,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-293",
+      "SPDXID": "SPDXRef-File-278",
       "fileName": "./vcf_hci/report/fleet/inventory/builder.py",
       "checksums": [
         {
@@ -8056,7 +7696,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-294",
+      "SPDXID": "SPDXRef-File-279",
       "fileName": "./vcf_hci/report/fleet/inventory/chips.py",
       "checksums": [
         {
@@ -8075,7 +7715,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-295",
+      "SPDXID": "SPDXRef-File-280",
       "fileName": "./vcf_hci/report/fleet/inventory/reference_modal.py",
       "checksums": [
         {
@@ -8094,7 +7734,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-296",
+      "SPDXID": "SPDXRef-File-281",
       "fileName": "./vcf_hci/report/fleet/inventory/subtables.py",
       "checksums": [
         {
@@ -8113,7 +7753,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-297",
+      "SPDXID": "SPDXRef-File-282",
       "fileName": "./vcf_hci/report/fleet/inventory/view.py",
       "checksums": [
         {
@@ -8132,7 +7772,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-298",
+      "SPDXID": "SPDXRef-File-283",
       "fileName": "./vcf_hci/report/fleet/inventory_panel.py",
       "checksums": [
         {
@@ -8151,7 +7791,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-299",
+      "SPDXID": "SPDXRef-File-284",
       "fileName": "./vcf_hci/report/fleet/summary.py",
       "checksums": [
         {
@@ -8170,7 +7810,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-300",
+      "SPDXID": "SPDXRef-File-285",
       "fileName": "./vcf_hci/report/fleet/switch_matrix.py",
       "checksums": [
         {
@@ -8189,7 +7829,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-301",
+      "SPDXID": "SPDXRef-File-286",
       "fileName": "./vcf_hci/report/fleet/tiles.py",
       "checksums": [
         {
@@ -8208,7 +7848,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-302",
+      "SPDXID": "SPDXRef-File-287",
       "fileName": "./vcf_hci/report/fleet/vendor.py",
       "checksums": [
         {
@@ -8227,7 +7867,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-303",
+      "SPDXID": "SPDXRef-File-288",
       "fileName": "./vcf_hci/report/fleet/vsphere_reconciliation.py",
       "checksums": [
         {
@@ -8246,7 +7886,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-304",
+      "SPDXID": "SPDXRef-File-289",
       "fileName": "./vcf_hci/report/fleet_report.py",
       "checksums": [
         {
@@ -8265,7 +7905,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-305",
+      "SPDXID": "SPDXRef-File-290",
       "fileName": "./vcf_hci/report/formatting.py",
       "checksums": [
         {
@@ -8284,7 +7924,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-306",
+      "SPDXID": "SPDXRef-File-291",
       "fileName": "./vcf_hci/report/helpers.py",
       "checksums": [
         {
@@ -8303,7 +7943,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-307",
+      "SPDXID": "SPDXRef-File-292",
       "fileName": "./vcf_hci/report/host_report.py",
       "checksums": [
         {
@@ -8322,7 +7962,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-308",
+      "SPDXID": "SPDXRef-File-293",
       "fileName": "./vcf_hci/report/hybrid.py",
       "checksums": [
         {
@@ -8341,7 +7981,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-309",
+      "SPDXID": "SPDXRef-File-294",
       "fileName": "./vcf_hci/report/inventory_tables.py",
       "checksums": [
         {
@@ -8360,7 +8000,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-310",
+      "SPDXID": "SPDXRef-File-295",
       "fileName": "./vcf_hci/report/layout.py",
       "checksums": [
         {
@@ -8379,7 +8019,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-311",
+      "SPDXID": "SPDXRef-File-296",
       "fileName": "./vcf_hci/report/memory_tiering.py",
       "checksums": [
         {
@@ -8398,7 +8038,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-312",
+      "SPDXID": "SPDXRef-File-297",
       "fileName": "./vcf_hci/report/mtat_panel.py",
       "checksums": [
         {
@@ -8417,7 +8057,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-313",
+      "SPDXID": "SPDXRef-File-298",
       "fileName": "./vcf_hci/report/overview.py",
       "checksums": [
         {
@@ -8436,7 +8076,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-314",
+      "SPDXID": "SPDXRef-File-299",
       "fileName": "./vcf_hci/report/pcie_inventory.py",
       "checksums": [
         {
@@ -8455,7 +8095,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-315",
+      "SPDXID": "SPDXRef-File-300",
       "fileName": "./vcf_hci/report/power_cap.py",
       "checksums": [
         {
@@ -8474,7 +8114,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-316",
+      "SPDXID": "SPDXRef-File-301",
       "fileName": "./vcf_hci/report/presentation.py",
       "checksums": [
         {
@@ -8493,7 +8133,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-317",
+      "SPDXID": "SPDXRef-File-302",
       "fileName": "./vcf_hci/report/readiness.py",
       "checksums": [
         {
@@ -8512,7 +8152,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-318",
+      "SPDXID": "SPDXRef-File-303",
       "fileName": "./vcf_hci/report/readme.py",
       "checksums": [
         {
@@ -8531,7 +8171,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-319",
+      "SPDXID": "SPDXRef-File-304",
       "fileName": "./vcf_hci/report/schema_registry.py",
       "checksums": [
         {
@@ -8550,7 +8190,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-320",
+      "SPDXID": "SPDXRef-File-305",
       "fileName": "./vcf_hci/report/sections/__init__.py",
       "checksums": [
         {
@@ -8569,7 +8209,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-321",
+      "SPDXID": "SPDXRef-File-306",
       "fileName": "./vcf_hci/report/sections/bios_security.py",
       "checksums": [
         {
@@ -8588,7 +8228,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-322",
+      "SPDXID": "SPDXRef-File-307",
       "fileName": "./vcf_hci/report/sections/cpu.py",
       "checksums": [
         {
@@ -8607,7 +8247,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-323",
+      "SPDXID": "SPDXRef-File-308",
       "fileName": "./vcf_hci/report/sections/firmware_os.py",
       "checksums": [
         {
@@ -8626,7 +8266,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-324",
+      "SPDXID": "SPDXRef-File-309",
       "fileName": "./vcf_hci/report/sections/hba.py",
       "checksums": [
         {
@@ -8645,7 +8285,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-325",
+      "SPDXID": "SPDXRef-File-310",
       "fileName": "./vcf_hci/report/sections/health.py",
       "checksums": [
         {
@@ -8664,7 +8304,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-326",
+      "SPDXID": "SPDXRef-File-311",
       "fileName": "./vcf_hci/report/sections/memory.py",
       "checksums": [
         {
@@ -8683,7 +8323,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-327",
+      "SPDXID": "SPDXRef-File-312",
       "fileName": "./vcf_hci/report/sections/network.py",
       "checksums": [
         {
@@ -8702,7 +8342,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-328",
+      "SPDXID": "SPDXRef-File-313",
       "fileName": "./vcf_hci/report/sections/overview.py",
       "checksums": [
         {
@@ -8721,7 +8361,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-329",
+      "SPDXID": "SPDXRef-File-314",
       "fileName": "./vcf_hci/report/sections/pcie_gpu.py",
       "checksums": [
         {
@@ -8740,7 +8380,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-330",
+      "SPDXID": "SPDXRef-File-315",
       "fileName": "./vcf_hci/report/sections/storage.py",
       "checksums": [
         {
@@ -8759,7 +8399,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-331",
+      "SPDXID": "SPDXRef-File-316",
       "fileName": "./vcf_hci/report/sections/vsphere_context.py",
       "checksums": [
         {
@@ -8778,7 +8418,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-332",
+      "SPDXID": "SPDXRef-File-317",
       "fileName": "./vcf_hci/report/sel_links.py",
       "checksums": [
         {
@@ -8797,7 +8437,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-333",
+      "SPDXID": "SPDXRef-File-318",
       "fileName": "./vcf_hci/report/styles.py",
       "checksums": [
         {
@@ -8816,7 +8456,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-334",
+      "SPDXID": "SPDXRef-File-319",
       "fileName": "./vcf_hci/report/switch_topology.py",
       "checksums": [
         {
@@ -8835,7 +8475,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-335",
+      "SPDXID": "SPDXRef-File-320",
       "fileName": "./vcf_hci/report/tls_inventory.py",
       "checksums": [
         {
@@ -8854,7 +8494,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-336",
+      "SPDXID": "SPDXRef-File-321",
       "fileName": "./vcf_hci/scan.py",
       "checksums": [
         {
@@ -8873,7 +8513,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-337",
+      "SPDXID": "SPDXRef-File-322",
       "fileName": "./vcf_hci/scan_complete.py",
       "checksums": [
         {
@@ -8892,7 +8532,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-338",
+      "SPDXID": "SPDXRef-File-323",
       "fileName": "./vcf_hci/scan_host.py",
       "checksums": [
         {
@@ -8911,7 +8551,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-339",
+      "SPDXID": "SPDXRef-File-324",
       "fileName": "./vcf_hci/scan_regeneration.py",
       "checksums": [
         {
@@ -8930,7 +8570,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-340",
+      "SPDXID": "SPDXRef-File-325",
       "fileName": "./vcf_hci/secure_boot.py",
       "checksums": [
         {
@@ -8949,7 +8589,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-341",
+      "SPDXID": "SPDXRef-File-326",
       "fileName": "./vcf_hci/security/__init__.py",
       "checksums": [
         {
@@ -8968,7 +8608,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-342",
+      "SPDXID": "SPDXRef-File-327",
       "fileName": "./vcf_hci/security/artifact_privacy.py",
       "checksums": [
         {
@@ -8987,7 +8627,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-343",
+      "SPDXID": "SPDXRef-File-328",
       "fileName": "./vcf_hci/security/audit_api.py",
       "checksums": [
         {
@@ -9006,7 +8646,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-344",
+      "SPDXID": "SPDXRef-File-329",
       "fileName": "./vcf_hci/security/cisco.py",
       "checksums": [
         {
@@ -9025,7 +8665,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-345",
+      "SPDXID": "SPDXRef-File-330",
       "fileName": "./vcf_hci/security/contract.py",
       "checksums": [
         {
@@ -9044,7 +8684,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-346",
+      "SPDXID": "SPDXRef-File-331",
       "fileName": "./vcf_hci/security/dell.py",
       "checksums": [
         {
@@ -9063,7 +8703,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-347",
+      "SPDXID": "SPDXRef-File-332",
       "fileName": "./vcf_hci/security/evaluation.py",
       "checksums": [
         {
@@ -9082,7 +8722,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-348",
+      "SPDXID": "SPDXRef-File-333",
       "fileName": "./vcf_hci/security/hpe.py",
       "checksums": [
         {
@@ -9101,7 +8741,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-349",
+      "SPDXID": "SPDXRef-File-334",
       "fileName": "./vcf_hci/security/identity_scrub.py",
       "checksums": [
         {
@@ -9120,7 +8760,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-350",
+      "SPDXID": "SPDXRef-File-335",
       "fileName": "./vcf_hci/security/ipmi_probe.py",
       "checksums": [
         {
@@ -9139,7 +8779,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-351",
+      "SPDXID": "SPDXRef-File-336",
       "fileName": "./vcf_hci/security/lenovo.py",
       "checksums": [
         {
@@ -9158,7 +8798,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-352",
+      "SPDXID": "SPDXRef-File-337",
       "fileName": "./vcf_hci/security/metadata.py",
       "checksums": [
         {
@@ -9177,7 +8817,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-353",
+      "SPDXID": "SPDXRef-File-338",
       "fileName": "./vcf_hci/security/pqc_observations.py",
       "checksums": [
         {
@@ -9196,7 +8836,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-354",
+      "SPDXID": "SPDXRef-File-339",
       "fileName": "./vcf_hci/security/redaction.py",
       "checksums": [
         {
@@ -9215,7 +8855,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-355",
+      "SPDXID": "SPDXRef-File-340",
       "fileName": "./vcf_hci/security/scg_map.py",
       "checksums": [
         {
@@ -9234,7 +8874,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-356",
+      "SPDXID": "SPDXRef-File-341",
       "fileName": "./vcf_hci/security/scoring.py",
       "checksums": [
         {
@@ -9253,7 +8893,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-357",
+      "SPDXID": "SPDXRef-File-342",
       "fileName": "./vcf_hci/security/source_identities.py",
       "checksums": [
         {
@@ -9272,7 +8912,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-358",
+      "SPDXID": "SPDXRef-File-343",
       "fileName": "./vcf_hci/server_groups.py",
       "checksums": [
         {
@@ -9291,7 +8931,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-359",
+      "SPDXID": "SPDXRef-File-344",
       "fileName": "./vcf_hci/servicetag/__init__.py",
       "checksums": [
         {
@@ -9310,7 +8950,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-360",
+      "SPDXID": "SPDXRef-File-345",
       "fileName": "./vcf_hci/servicetag/dell_api.py",
       "checksums": [
         {
@@ -9329,7 +8969,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-361",
+      "SPDXID": "SPDXRef-File-346",
       "fileName": "./vcf_hci/servicetag/esa_evaluator.py",
       "checksums": [
         {
@@ -9348,7 +8988,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-362",
+      "SPDXID": "SPDXRef-File-347",
       "fileName": "./vcf_hci/storage_capacity.py",
       "checksums": [
         {
@@ -9367,7 +9007,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-363",
+      "SPDXID": "SPDXRef-File-348",
       "fileName": "./vcf_hci/storage_media.py",
       "checksums": [
         {
@@ -9386,7 +9026,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-364",
+      "SPDXID": "SPDXRef-File-349",
       "fileName": "./vcf_hci/storage_pcie.py",
       "checksums": [
         {
@@ -9405,7 +9045,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-365",
+      "SPDXID": "SPDXRef-File-350",
       "fileName": "./vcf_hci/summary_io.py",
       "checksums": [
         {
@@ -9424,7 +9064,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-366",
+      "SPDXID": "SPDXRef-File-351",
       "fileName": "./vcf_hci/system_throttle.py",
       "checksums": [
         {
@@ -9443,7 +9083,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-367",
+      "SPDXID": "SPDXRef-File-352",
       "fileName": "./vcf_hci/telemetry_exporter.py",
       "checksums": [
         {
@@ -9462,7 +9102,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-368",
+      "SPDXID": "SPDXRef-File-353",
       "fileName": "./vcf_hci/tls_certificate.py",
       "checksums": [
         {
@@ -9481,7 +9121,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-369",
+      "SPDXID": "SPDXRef-File-354",
       "fileName": "./vcf_hci/tls_utils.py",
       "checksums": [
         {
@@ -9500,7 +9140,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-370",
+      "SPDXID": "SPDXRef-File-355",
       "fileName": "./vcf_hci/ui_clarity.py",
       "checksums": [
         {
@@ -9519,7 +9159,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-371",
+      "SPDXID": "SPDXRef-File-356",
       "fileName": "./vcf_hci/vault/__init__.py",
       "checksums": [
         {
@@ -9538,7 +9178,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-372",
+      "SPDXID": "SPDXRef-File-357",
       "fileName": "./vcf_hci/vault/__main__.py",
       "checksums": [
         {
@@ -9557,7 +9197,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-373",
+      "SPDXID": "SPDXRef-File-358",
       "fileName": "./vcf_hci/vault/crypto.py",
       "checksums": [
         {
@@ -9576,7 +9216,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-374",
+      "SPDXID": "SPDXRef-File-359",
       "fileName": "./vcf_hci/vault/csv_import.py",
       "checksums": [
         {
@@ -9595,7 +9235,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-375",
+      "SPDXID": "SPDXRef-File-360",
       "fileName": "./vcf_hci/vault/jump_cli.py",
       "checksums": [
         {
@@ -9614,7 +9254,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-376",
+      "SPDXID": "SPDXRef-File-361",
       "fileName": "./vcf_hci/vault/jump_hosts.py",
       "checksums": [
         {
@@ -9633,7 +9273,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-377",
+      "SPDXID": "SPDXRef-File-362",
       "fileName": "./vcf_hci/vault/providers.py",
       "checksums": [
         {
@@ -9652,7 +9292,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-378",
+      "SPDXID": "SPDXRef-File-363",
       "fileName": "./vcf_hci/vault/services.py",
       "checksums": [
         {
@@ -9671,7 +9311,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-379",
+      "SPDXID": "SPDXRef-File-364",
       "fileName": "./vcf_hci/vault/store.py",
       "checksums": [
         {
@@ -9690,7 +9330,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-380",
+      "SPDXID": "SPDXRef-File-365",
       "fileName": "./vcf_hci/web/__init__.py",
       "checksums": [
         {
@@ -9709,7 +9349,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-381",
+      "SPDXID": "SPDXRef-File-366",
       "fileName": "./vcf_hci/web/__main__.py",
       "checksums": [
         {
@@ -9728,7 +9368,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-382",
+      "SPDXID": "SPDXRef-File-367",
       "fileName": "./vcf_hci/web/api_mixin.py",
       "checksums": [
         {
@@ -9747,7 +9387,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-383",
+      "SPDXID": "SPDXRef-File-368",
       "fileName": "./vcf_hci/web/app_css.py",
       "checksums": [
         {
@@ -9766,7 +9406,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-384",
+      "SPDXID": "SPDXRef-File-369",
       "fileName": "./vcf_hci/web/app_html.py",
       "checksums": [
         {
@@ -9785,7 +9425,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-385",
+      "SPDXID": "SPDXRef-File-370",
       "fileName": "./vcf_hci/web/app_js.py",
       "checksums": [
         {
@@ -9804,7 +9444,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-386",
+      "SPDXID": "SPDXRef-File-371",
       "fileName": "./vcf_hci/web/assets.py",
       "checksums": [
         {
@@ -9823,7 +9463,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-387",
+      "SPDXID": "SPDXRef-File-372",
       "fileName": "./vcf_hci/web/desktop.py",
       "checksums": [
         {
@@ -9842,7 +9482,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-388",
+      "SPDXID": "SPDXRef-File-373",
       "fileName": "./vcf_hci/web/docs_css.py",
       "checksums": [
         {
@@ -9861,7 +9501,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-389",
+      "SPDXID": "SPDXRef-File-374",
       "fileName": "./vcf_hci/web/docs_data.py",
       "checksums": [
         {
@@ -9880,7 +9520,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-390",
+      "SPDXID": "SPDXRef-File-375",
       "fileName": "./vcf_hci/web/docs_html.py",
       "checksums": [
         {
@@ -9899,7 +9539,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-391",
+      "SPDXID": "SPDXRef-File-376",
       "fileName": "./vcf_hci/web/docs_js.py",
       "checksums": [
         {
@@ -9918,7 +9558,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-392",
+      "SPDXID": "SPDXRef-File-377",
       "fileName": "./vcf_hci/web/esxi_usb_api.py",
       "checksums": [
         {
@@ -9937,7 +9577,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-393",
+      "SPDXID": "SPDXRef-File-378",
       "fileName": "./vcf_hci/web/export_api.py",
       "checksums": [
         {
@@ -9956,7 +9596,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-394",
+      "SPDXID": "SPDXRef-File-379",
       "fileName": "./vcf_hci/web/fleet_api.py",
       "checksums": [
         {
@@ -9975,7 +9615,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-395",
+      "SPDXID": "SPDXRef-File-380",
       "fileName": "./vcf_hci/web/group_api.py",
       "checksums": [
         {
@@ -9994,7 +9634,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-396",
+      "SPDXID": "SPDXRef-File-381",
       "fileName": "./vcf_hci/web/group_html.py",
       "checksums": [
         {
@@ -10013,7 +9653,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-397",
+      "SPDXID": "SPDXRef-File-382",
       "fileName": "./vcf_hci/web/hcl_export_api.py",
       "checksums": [
         {
@@ -10032,7 +9672,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-398",
+      "SPDXID": "SPDXRef-File-383",
       "fileName": "./vcf_hci/web/hcl_startup.py",
       "checksums": [
         {
@@ -10051,7 +9691,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-399",
+      "SPDXID": "SPDXRef-File-384",
       "fileName": "./vcf_hci/web/import_api.py",
       "checksums": [
         {
@@ -10070,7 +9710,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-400",
+      "SPDXID": "SPDXRef-File-385",
       "fileName": "./vcf_hci/web/job_guard.py",
       "checksums": [
         {
@@ -10089,7 +9729,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-401",
+      "SPDXID": "SPDXRef-File-386",
       "fileName": "./vcf_hci/web/js/__init__.py",
       "checksums": [
         {
@@ -10108,7 +9748,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-402",
+      "SPDXID": "SPDXRef-File-387",
       "fileName": "./vcf_hci/web/js/_loader.py",
       "checksums": [
         {
@@ -10127,7 +9767,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-403",
+      "SPDXID": "SPDXRef-File-388",
       "fileName": "./vcf_hci/web/js/actions.py",
       "checksums": [
         {
@@ -10146,7 +9786,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-404",
+      "SPDXID": "SPDXRef-File-389",
       "fileName": "./vcf_hci/web/js/clarity.py",
       "checksums": [
         {
@@ -10165,7 +9805,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-405",
+      "SPDXID": "SPDXRef-File-390",
       "fileName": "./vcf_hci/web/js/core.py",
       "checksums": [
         {
@@ -10184,7 +9824,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-406",
+      "SPDXID": "SPDXRef-File-391",
       "fileName": "./vcf_hci/web/js/groups.py",
       "checksums": [
         {
@@ -10203,7 +9843,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-407",
+      "SPDXID": "SPDXRef-File-392",
       "fileName": "./vcf_hci/web/js/hcl.py",
       "checksums": [
         {
@@ -10222,7 +9862,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-408",
+      "SPDXID": "SPDXRef-File-393",
       "fileName": "./vcf_hci/web/js/jump_ui.py",
       "checksums": [
         {
@@ -10241,7 +9881,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-409",
+      "SPDXID": "SPDXRef-File-394",
       "fileName": "./vcf_hci/web/js/mtat.py",
       "checksums": [
         {
@@ -10260,7 +9900,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-410",
+      "SPDXID": "SPDXRef-File-395",
       "fileName": "./vcf_hci/web/js/mtat_tco.py",
       "checksums": [
         {
@@ -10279,7 +9919,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-411",
+      "SPDXID": "SPDXRef-File-396",
       "fileName": "./vcf_hci/web/js/mtat_upstream.py",
       "checksums": [
         {
@@ -10298,7 +9938,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-412",
+      "SPDXID": "SPDXRef-File-397",
       "fileName": "./vcf_hci/web/js/plugin_credentials.py",
       "checksums": [
         {
@@ -10317,7 +9957,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-413",
+      "SPDXID": "SPDXRef-File-398",
       "fileName": "./vcf_hci/web/js/plugins.py",
       "checksums": [
         {
@@ -10336,7 +9976,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-414",
+      "SPDXID": "SPDXRef-File-399",
       "fileName": "./vcf_hci/web/js/scan.py",
       "checksums": [
         {
@@ -10355,7 +9995,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-415",
+      "SPDXID": "SPDXRef-File-400",
       "fileName": "./vcf_hci/web/js/vault.py",
       "checksums": [
         {
@@ -10374,7 +10014,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-416",
+      "SPDXID": "SPDXRef-File-401",
       "fileName": "./vcf_hci/web/js/vdt_remote.py",
       "checksums": [
         {
@@ -10393,7 +10033,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-417",
+      "SPDXID": "SPDXRef-File-402",
       "fileName": "./vcf_hci/web/js/vinv.py",
       "checksums": [
         {
@@ -10412,7 +10052,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-418",
+      "SPDXID": "SPDXRef-File-403",
       "fileName": "./vcf_hci/web/js/wizard.py",
       "checksums": [
         {
@@ -10431,7 +10071,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-419",
+      "SPDXID": "SPDXRef-File-404",
       "fileName": "./vcf_hci/web/jump_api.py",
       "checksums": [
         {
@@ -10450,7 +10090,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-420",
+      "SPDXID": "SPDXRef-File-405",
       "fileName": "./vcf_hci/web/mtat_api.py",
       "checksums": [
         {
@@ -10469,7 +10109,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-421",
+      "SPDXID": "SPDXRef-File-406",
       "fileName": "./vcf_hci/web/mtat_html.py",
       "checksums": [
         {
@@ -10488,7 +10128,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-422",
+      "SPDXID": "SPDXRef-File-407",
       "fileName": "./vcf_hci/web/plugin_api.py",
       "checksums": [
         {
@@ -10507,7 +10147,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-423",
+      "SPDXID": "SPDXRef-File-408",
       "fileName": "./vcf_hci/web/plugin_credential_html.py",
       "checksums": [
         {
@@ -10526,7 +10166,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-424",
+      "SPDXID": "SPDXRef-File-409",
       "fileName": "./vcf_hci/web/plugin_credentials.py",
       "checksums": [
         {
@@ -10545,7 +10185,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-425",
+      "SPDXID": "SPDXRef-File-410",
       "fileName": "./vcf_hci/web/plugin_html.py",
       "checksums": [
         {
@@ -10564,7 +10204,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-426",
+      "SPDXID": "SPDXRef-File-411",
       "fileName": "./vcf_hci/web/remote_scan.py",
       "checksums": [
         {
@@ -10583,7 +10223,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-427",
+      "SPDXID": "SPDXRef-File-412",
       "fileName": "./vcf_hci/web/remote_vdt_api.py",
       "checksums": [
         {
@@ -10602,7 +10242,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-428",
+      "SPDXID": "SPDXRef-File-413",
       "fileName": "./vcf_hci/web/scan_api.py",
       "checksums": [
         {
@@ -10621,7 +10261,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-429",
+      "SPDXID": "SPDXRef-File-414",
       "fileName": "./vcf_hci/web/scan_worker.py",
       "checksums": [
         {
@@ -10640,7 +10280,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-430",
+      "SPDXID": "SPDXRef-File-415",
       "fileName": "./vcf_hci/web/security_api.py",
       "checksums": [
         {
@@ -10659,7 +10299,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-431",
+      "SPDXID": "SPDXRef-File-416",
       "fileName": "./vcf_hci/web/server.py",
       "checksums": [
         {
@@ -10678,7 +10318,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-432",
+      "SPDXID": "SPDXRef-File-417",
       "fileName": "./vcf_hci/web/session_api.py",
       "checksums": [
         {
@@ -10697,7 +10337,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-433",
+      "SPDXID": "SPDXRef-File-418",
       "fileName": "./vcf_hci/web/session_store.py",
       "checksums": [
         {
@@ -10716,7 +10356,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-434",
+      "SPDXID": "SPDXRef-File-419",
       "fileName": "./vcf_hci/web/static/actions.js",
       "checksums": [
         {
@@ -10735,7 +10375,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-435",
+      "SPDXID": "SPDXRef-File-420",
       "fileName": "./vcf_hci/web/static/clarity.js",
       "checksums": [
         {
@@ -10754,7 +10394,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-436",
+      "SPDXID": "SPDXRef-File-421",
       "fileName": "./vcf_hci/web/static/core.js",
       "checksums": [
         {
@@ -10773,7 +10413,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-437",
+      "SPDXID": "SPDXRef-File-422",
       "fileName": "./vcf_hci/web/static/groups.js",
       "checksums": [
         {
@@ -10792,7 +10432,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-438",
+      "SPDXID": "SPDXRef-File-423",
       "fileName": "./vcf_hci/web/static/hcl.js",
       "checksums": [
         {
@@ -10811,7 +10451,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-439",
+      "SPDXID": "SPDXRef-File-424",
       "fileName": "./vcf_hci/web/static/jump_ui.js",
       "checksums": [
         {
@@ -10830,7 +10470,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-440",
+      "SPDXID": "SPDXRef-File-425",
       "fileName": "./vcf_hci/web/static/mtat.js",
       "checksums": [
         {
@@ -10849,7 +10489,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-441",
+      "SPDXID": "SPDXRef-File-426",
       "fileName": "./vcf_hci/web/static/mtat_tco.js",
       "checksums": [
         {
@@ -10868,7 +10508,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-442",
+      "SPDXID": "SPDXRef-File-427",
       "fileName": "./vcf_hci/web/static/mtat_upstream.js",
       "checksums": [
         {
@@ -10887,7 +10527,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-443",
+      "SPDXID": "SPDXRef-File-428",
       "fileName": "./vcf_hci/web/static/plugin_credentials.js",
       "checksums": [
         {
@@ -10906,7 +10546,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-444",
+      "SPDXID": "SPDXRef-File-429",
       "fileName": "./vcf_hci/web/static/plugins.js",
       "checksums": [
         {
@@ -10925,7 +10565,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-445",
+      "SPDXID": "SPDXRef-File-430",
       "fileName": "./vcf_hci/web/static/scan.js",
       "checksums": [
         {
@@ -10944,7 +10584,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-446",
+      "SPDXID": "SPDXRef-File-431",
       "fileName": "./vcf_hci/web/static/vault.js",
       "checksums": [
         {
@@ -10963,7 +10603,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-447",
+      "SPDXID": "SPDXRef-File-432",
       "fileName": "./vcf_hci/web/static/vdt_remote.js",
       "checksums": [
         {
@@ -10982,7 +10622,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-448",
+      "SPDXID": "SPDXRef-File-433",
       "fileName": "./vcf_hci/web/static/vinv.js",
       "checksums": [
         {
@@ -11001,7 +10641,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-449",
+      "SPDXID": "SPDXRef-File-434",
       "fileName": "./vcf_hci/web/static/wizard.js",
       "checksums": [
         {
@@ -11020,7 +10660,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-450",
+      "SPDXID": "SPDXRef-File-435",
       "fileName": "./vcf_hci/web/summary_css.py",
       "checksums": [
         {
@@ -11039,7 +10679,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-451",
+      "SPDXID": "SPDXRef-File-436",
       "fileName": "./vcf_hci/web/summary_html.py",
       "checksums": [
         {
@@ -11058,7 +10698,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-452",
+      "SPDXID": "SPDXRef-File-437",
       "fileName": "./vcf_hci/web/update_check.py",
       "checksums": [
         {
@@ -11077,7 +10717,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-453",
+      "SPDXID": "SPDXRef-File-438",
       "fileName": "./vcf_hci/web/vault_session.py",
       "checksums": [
         {
@@ -11096,7 +10736,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-454",
+      "SPDXID": "SPDXRef-File-439",
       "fileName": "./vcf_hci/web/vcenter_check_api.py",
       "checksums": [
         {
@@ -11115,7 +10755,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-455",
+      "SPDXID": "SPDXRef-File-440",
       "fileName": "./vcf_hci/web/vdt_setup_api.py",
       "checksums": [
         {
@@ -11134,7 +10774,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-456",
+      "SPDXID": "SPDXRef-File-441",
       "fileName": "./vcf_hci/web/vinv_api.py",
       "checksums": [
         {
@@ -11153,7 +10793,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-457",
+      "SPDXID": "SPDXRef-File-442",
       "fileName": "./vcf_hci/web/vinv_html.py",
       "checksums": [
         {
@@ -11172,7 +10812,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-458",
+      "SPDXID": "SPDXRef-File-443",
       "fileName": "./vcf_hci/web/wizard_artifacts.py",
       "checksums": [
         {
@@ -11191,7 +10831,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-459",
+      "SPDXID": "SPDXRef-File-444",
       "fileName": "./vcf_hci/web/wizard_html.py",
       "checksums": [
         {
@@ -11210,7 +10850,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-460",
+      "SPDXID": "SPDXRef-File-445",
       "fileName": "./vcf_hci/web/workflow_ui.py",
       "checksums": [
         {
@@ -11229,7 +10869,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-461",
+      "SPDXID": "SPDXRef-File-446",
       "fileName": "./vcf_hci/wizard/__init__.py",
       "checksums": [
         {
@@ -11248,7 +10888,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-462",
+      "SPDXID": "SPDXRef-File-447",
       "fileName": "./vcf_hci/wizard/dedupe.py",
       "checksums": [
         {
@@ -11267,7 +10907,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-463",
+      "SPDXID": "SPDXRef-File-448",
       "fileName": "./vcf_hci/wizard/scope.py",
       "checksums": [
         {
@@ -11286,7 +10926,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-464",
+      "SPDXID": "SPDXRef-File-449",
       "fileName": "./vcf_hci/wsman.py",
       "checksums": [
         {
@@ -11305,7 +10945,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-465",
+      "SPDXID": "SPDXRef-File-450",
       "fileName": "./vcf_hci/zipapp_builder.py",
       "checksums": [
         {
@@ -11324,7 +10964,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-466",
+      "SPDXID": "SPDXRef-File-451",
       "fileName": "./vcfr_collector.py",
       "checksums": [
         {
@@ -11343,7 +10983,7 @@
       "copyrightText": "NOASSERTION"
     },
     {
-      "SPDXID": "SPDXRef-File-467",
+      "SPDXID": "SPDXRef-File-452",
       "fileName": "./vcfr_web.py",
       "checksums": [
         {
@@ -11362,7 +11002,7 @@
       "copyrightText": "NOASSERTION"
     }
   ],
-  "comment": "Observed sanitized source inventory SHA-256: a61fc19f16ecec77b4ea1806576b8825729f2f6f28e2c01e403a657ae67e46a6",
+  "comment": "Observed sanitized source inventory SHA-256: 83d2f6f3ad400e68f813a223a55528c80087d9513aaa4217f0b558e18595c5a0",
   "hasExtractedLicensingInfos": [
     {
       "licenseId": "LicenseRef-CA-Inc",
