@@ -299,13 +299,36 @@ class _PowerMixin(_CollectorBase):
 
             wattage_val = _safe_num(psu.get("PowerCapacityWatts"), int)
             if wattage_val is None:
-                wattage_val = _safe_num(psu.get("LastPowerOutputWatts"), int)
+                wattage_val = _safe_num(psu.get("CapacityWatts"), int)
             if wattage_val is None and hasattr(self, "oem_psu_capacity"):
                 try:
                     wattage_val = self.oem_psu_capacity(psu)
                 except Exception:
                     pass
-            result["psus"].append({
+
+            output_val: Any = _safe_num(psu.get("LastPowerOutputWatts"), int)
+            input_val: Any = _safe_num(psu.get("PowerInputWatts"), float)
+            voltage_val: Any = _safe_num(psu.get("LineInputVoltage"), float)
+            metrics_obj = psu.get("Metrics")
+            if isinstance(metrics_obj, dict):
+                metrics_uri = metrics_obj.get("@odata.id")
+                if metrics_uri and any(
+                    metrics_obj.get(k) is None for k in ("OutputPowerWatts", "InputPowerWatts", "InputVoltage")
+                ):
+                    fetched_metrics = self._get(metrics_uri, critical=False) or {}
+                    if isinstance(fetched_metrics, dict) and not fetched_metrics.get("error"):
+                        metrics_obj = {**fetched_metrics, **metrics_obj}
+                if output_val is None:
+                    out_num = _safe_num(_reading_of(metrics_obj.get("OutputPowerWatts")), float)
+                    if out_num is not None:
+                        output_val = int(out_num) if out_num.is_integer() else out_num
+                if input_val is None:
+                    input_val = _safe_num(_reading_of(metrics_obj.get("InputPowerWatts")), float)
+                if voltage_val is None:
+                    voltage_val = _safe_num(_reading_of(metrics_obj.get("InputVoltage")), float)
+
+            psu_entry: dict = {
+                "id": psu.get("MemberId") or psu.get("Id") or psu.get("@odata.id"),
                 "name":    psu.get("Name", "PSU"),
                 "model":   psu.get("Model") or psu.get("PartNumber", "Unknown"),
                 "wattage": wattage_val if wattage_val is not None else "N/A",
@@ -318,9 +341,16 @@ class _PowerMixin(_CollectorBase):
                 "firmware_version": str(psu.get("FirmwareVersion") or "").strip(),
                 "asset_tag": str(psu.get("AssetTag") or "").strip(),
                 "power_supply_type": str(psu.get("PowerSupplyType") or "").strip(),
-                "last_power_output_watts": _safe_num(psu.get("LastPowerOutputWatts"), int),
+                "last_power_output_watts": output_val,
                 "hot_pluggable": psu.get("HotPluggable") if isinstance(psu.get("HotPluggable"), bool) else None,
-            })
+            }
+            if output_val is not None:
+                psu_entry["output_watts"] = output_val
+            if input_val is not None:
+                psu_entry["input_watts"] = int(input_val) if input_val.is_integer() else input_val
+            if voltage_val is not None:
+                psu_entry["input_voltage"] = int(voltage_val) if voltage_val.is_integer() else voltage_val
+            result["psus"].append(psu_entry)
 
         # ── System-level power consumption (PowerControl[] or EnvironmentMetrics) ─────
         power_limit_watts = None
@@ -446,21 +476,21 @@ class _PowerMixin(_CollectorBase):
 
         # Inferred: ≥2 healthy PSUs and draw fits within a single PSU's capacity.
         # Many BMCs (Dell iDRAC, Supermicro) never populate the Redundancy array
-        # even in a true 1+1 config.  If we can see 2+ PSUs, assume N+1 redundancy
-        # unless the draw actually exceeds what one PSU can handle.
+        # even in a true 1+1 config. Infer headroom only from observed capacity and load.
         inferred_redundant = False
         if not explicit_redundant and psu_count >= 2 and healthy >= 2:
             cap   = result["total_capacity_watts"]      # total installed watts
             draw  = result["consumed_watts"]             # current draw or None
             per_psu = (cap / psu_count) if cap and psu_count else 0
-            if draw is None or cap == 0:
-                # No load or capacity data — 2+ healthy PSUs present, assume redundant
-                inferred_redundant = True
-            elif per_psu > 0 and draw < per_psu:
-                # Current draw fits within a single PSU → N+1 redundant
+            if draw is not None and per_psu > 0 and draw < per_psu:
                 inferred_redundant = True
 
         result["redundant"] = explicit_redundant or inferred_redundant
+
+        if not explicit_redundant and healthy >= 2 and (
+            result["total_capacity_watts"] is None or result["consumed_watts"] is None
+        ):
+            result["redundant"] = None
 
         cap_str   = f" · {result['total_capacity_watts']} W total" if result["total_capacity_watts"] else ""
         draw_str  = f" · Draw: {result['consumed_watts']} W" if result["consumed_watts"] is not None else ""
@@ -501,6 +531,9 @@ class _PowerMixin(_CollectorBase):
             result["summary"] = f"{faulted} degraded PSU(s) — redundancy degraded{watt_note}"
             if _psu_detail:
                 result["summary"] += f"<br><small style='color:var(--text-muted)'>{_psu_detail}</small>"
+        elif result["redundant"] is None:
+            result["badge"] = "<span class='badge info'>PSU Redundancy Unknown</span>"
+            result["summary"] = f"{psu_count} healthy PSUs — load or rated capacity unavailable{watt_note}"
         elif result["redundant"]:
             _redun_label = "Redundant" if explicit_redundant else "Redundant (inferred)"
             result["badge"]   = f"<span class='badge success'>🟢 {_redun_label} ({psu_count}× PSUs, {healthy} healthy)</span>"
@@ -546,7 +579,9 @@ class _PowerMixin(_CollectorBase):
         coolant_connectors: list = []
 
         # ── Fallback to Redfish 2020.4+ ThermalSubsystem if legacy Thermal empty ────
-        if not temperatures_raw and not fans_raw and not getattr(self, "lean_mode", False):
+        if not temperatures_raw and not fans_raw and (
+            not getattr(self, "lean_mode", False) or getattr(self, "scan_profile", "") == "ops-inventory"
+        ):
             tsub = self._get(f"{self.chassis_uri}/ThermalSubsystem") or {}
             if isinstance(tsub, dict) and not tsub.get("error"):
                 # Fetch Fans
@@ -630,25 +665,43 @@ class _PowerMixin(_CollectorBase):
                     for item in self._thermal_subsystem_members(tsub.get(ref_key)):
                         sink.append(builder(item))
 
-            # Check Sensors collection at Chassis level if still no temperatures
-            if not temperatures_raw:
+            # Check Sensors collection at Chassis level for missing temperatures and/or rotational fans
+            if not temperatures_raw or not fans_raw:
                 sensors_coll = self._get(f"{self.chassis_uri}/Sensors") or {}
                 if isinstance(sensors_coll, dict) and not sensors_coll.get("error"):
                     sensor_members = self._get_members(sensors_coll)
+                    collect_temps_from_sensors = not temperatures_raw
+                    collect_fans_from_sensors = not fans_raw
+                    is_lean = bool(getattr(self, "lean_mode", False))
+                    lean_sensor_gets = 0
+                    _thermal_fan_hints = ("temp", "therm", "fan", "inlet", "exhaust", "ambient", "rpm")
                     for sm in sensor_members:
-                        if isinstance(sm, dict):
+                        if not isinstance(sm, dict):
+                            continue
+                        if sm.get("Name") and (sm.get("Reading") is not None or sm.get("ReadingCelsius") is not None):
+                            s_item = sm
+                        else:
                             s_uri = sm.get("@odata.id")
-                            if s_uri:
-                                s_item = self._get(s_uri) or {}
-                                if s_item and not s_item.get("error"):
-                                    stype = str(s_item.get("ReadingType") or s_item.get("SensorType") or "").lower()
-                                    sunits = str(s_item.get("ReadingUnits") or "").strip().lower()
-                                    if (
-                                        "temperature" in stype
-                                        or sunits in ("cel", "degc")
-                                        or s_item.get("ReadingCelsius") is not None
-                                    ):
-                                        temperatures_raw.append(s_item)
+                            if not s_uri:
+                                continue
+                            if is_lean:
+                                if lean_sensor_gets >= 24 or not any(h in str(s_uri).lower() for h in _thermal_fan_hints):
+                                    continue
+                                lean_sensor_gets += 1
+                            s_item = self._get(s_uri) or {}
+                        if not isinstance(s_item, dict) or not s_item or s_item.get("error"):
+                            continue
+                        stype = str(s_item.get("ReadingType") or s_item.get("SensorType") or "").lower()
+                        sunits = str(s_item.get("ReadingUnits") or "").strip().lower()
+                        if collect_temps_from_sensors and (
+                            "temperature" in stype
+                            or sunits in ("cel", "degc")
+                            or s_item.get("ReadingCelsius") is not None
+                        ):
+                            temperatures_raw.append(s_item)
+                        elif collect_fans_from_sensors and ("rotational" in stype or sunits == "rpm"):
+                            if (s_item.get("Status") or {}).get("State") != "Absent":
+                                fans_raw.append(s_item)
 
             # Check EnvironmentMetrics for ambient temperature if still empty
             if not temperatures_raw:

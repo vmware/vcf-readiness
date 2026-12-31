@@ -169,7 +169,7 @@ def generate_summary_html(
         cpu_info = sys_info.get("cpu_summary", {})
         all_drives = [d for ctrl in data.get("storage_subsystem", []) for d in ctrl.get("drives", [])]
         esa_count = sum(1 for d in all_drives if d.get("category") == "vSAN ESA/OSA NVMe")
-        osa_count = sum(1 for d in all_drives if d.get("category") in ("vSAN OSA Only", "vSAN OSA SAS/SATA"))
+        osa_count = sum(1 for d in all_drives if d.get("category") == "vSAN OSA SAS/SATA")
         osa_nvme_count = sum(1 for d in all_drives if d.get("category") == "vSAN OSA Only")
         esa_nvme_tb = round(sum(d.get("capacity_gb", 0) for d in all_drives if d.get("category") == "vSAN ESA/OSA NVMe") / 1000, 1)
         verdict = cpu_info.get("verdict", "")
@@ -177,8 +177,8 @@ def generate_summary_html(
             cpu_td = "<span class='badge info'>Not assessed</span>"
             _cpu_sort = "5"
             _row_unsupported = "0"
-        elif "Unsupported" in verdict:
-            cpu_td = "<span class='badge danger'>🔴 Unsupported</span>"
+        elif "Unsupported" in verdict or "Not VCF-Eligible" in verdict or "\U0001f534" in verdict:
+            cpu_td = "<span class='badge danger'>🔴 Not VCF-Eligible</span>" if "Not VCF-Eligible" in verdict else "<span class='badge danger'>🔴 Unsupported</span>"
             _cpu_sort = "4"
             _row_unsupported = "1"
         elif "Override Required" in verdict or "9.1 Only" in verdict:
@@ -224,8 +224,8 @@ def generate_summary_html(
         elif "ESA Storage Met" in vsan_verdict:
             esa_td = f"<span class='badge warning'>🟡 ESA Storage Met</span> <small style='color:var(--text-muted)'>{esa_count} NVMe</small>"
         elif "OSA" in vsan_verdict:
-            if esa_count > 0 and osa_count > 0:
-                _subtext = f"{esa_count} ESA + {osa_count} OSA"
+            if esa_count > 0 and (osa_count + osa_nvme_count) > 0:
+                _subtext = f"{esa_count} ESA + {osa_count + osa_nvme_count} OSA"
             elif esa_count > 0:
                 _subtext = f"{esa_count} NVMe"
             elif osa_nvme_count > 0:

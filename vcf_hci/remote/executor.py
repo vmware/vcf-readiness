@@ -12,14 +12,15 @@ Inject ``ssh_run`` in tests. The default runner is subprocess.
 import io
 import json
 import os
+import queue
 import re
-import select
 import shlex
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
@@ -1438,6 +1439,8 @@ def _ssh_scan(
             host_label = str(jump.get("host") or "remote")
             attempt = 1
             while attempt <= max_reconnect_attempts:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
                 if on_progress:
                     on_progress({
                         "event": "log",
@@ -1445,6 +1448,8 @@ def _ssh_scan(
                         "msg": f"[🔄] Lost SSH connection to jump host '{host_label}'. Attempting to reconnect (attempt {attempt}/{max_reconnect_attempts} — is VPN active?)...",
                     })
                 time.sleep(reconnect_interval)
+                if cancel_event is not None and cancel_event.is_set():
+                    break
                 resume_shell = build_remote_resume_shell(remote_dir, offset=len(out))
                 try:
                     res_code, res_out, res_err = _ssh_scan(
@@ -1484,31 +1489,91 @@ def _ssh_scan(
     if stdin:
         proc.stdin.write(stdin)
     proc.stdin.close()
+    # Drain stdout and stderr concurrently via daemon threads so Windows pipes
+    # (where select.select raises WinError 10038) and large POSIX stderr outputs
+    # cannot deadlock the SSH child process.
+    stdout_q: queue.Queue = queue.Queue()
+    stderr_chunks: List[bytes] = []
+    stderr_bytes = 0
+    _MAX_STDERR_BYTES = 1024 * 1024
+
+    def _read_stdout() -> None:
+        try:
+            for raw_line in iter(proc.stdout.readline, b""):
+                stdout_q.put(raw_line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            stdout_q.put(None)
+
+    def _read_stderr() -> None:
+        nonlocal stderr_bytes
+        try:
+            while True:
+                data = proc.stderr.read(8192)
+                if not data:
+                    break
+                if stderr_bytes < _MAX_STDERR_BYTES:
+                    keep = data[: _MAX_STDERR_BYTES - stderr_bytes]
+                    stderr_chunks.append(keep)
+                    stderr_bytes += len(keep)
+        except (OSError, ValueError):
+            pass
+
+    stdout_thread = threading.Thread(target=_read_stdout, daemon=True)
+    stderr_thread = threading.Thread(target=_read_stderr, daemon=True)
+    stdout_thread.start()
+    stderr_thread.start()
+
     chunks: List[bytes] = []
     bytes_streamed = 0
+    deadline = (time.monotonic() + timeout) if timeout and timeout > 0 else None
+    aborted = False
     while True:
         if cancel_event is not None and cancel_event.is_set():
-            try:
-                proc.terminate()
-            except OSError:
-                pass
+            aborted = True
+            break
+        if deadline is not None and time.monotonic() > deadline:
+            aborted = True
             break
         try:
-            rlist, _, _ = select.select([proc.stdout], [], [], 0.5)
-        except (ValueError, OSError):
-            break
-        if not rlist:
-            if proc.poll() is not None:
+            line = stdout_q.get(timeout=0.25)
+        except queue.Empty:
+            if proc.poll() is not None and not stdout_thread.is_alive():
                 break
             continue
-        line = proc.stdout.readline()
-        if not line:
+        if line is None:
             break
         bytes_streamed += len(line)
         chunks.append(line)
         _emit_ndjson(line, on_progress)
-    err = proc.stderr.read() or b""
-    code = proc.wait(timeout=timeout)
+
+    if aborted:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+        try:
+            code = proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            code = proc.wait(timeout=5)
+    else:
+        wait_to = max(1, int(deadline - time.monotonic())) if deadline is not None else timeout
+        try:
+            code = proc.wait(timeout=wait_to)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            code = proc.wait(timeout=5)
+    stdout_thread.join(timeout=2)
+    stderr_thread.join(timeout=2)
+    err = b"".join(stderr_chunks)
     err_text = _redact(err.decode("utf-8", "replace"), secrets)
     if code != 0 and err_text and on_progress:
         for err_line in err_text.splitlines():
@@ -1520,6 +1585,8 @@ def _ssh_scan(
         host_label = str(jump.get("host") or "remote")
         attempt = 1
         while attempt <= max_reconnect_attempts:
+            if cancel_event is not None and cancel_event.is_set():
+                break
             if on_progress:
                 on_progress({
                     "event": "log",
@@ -1527,6 +1594,8 @@ def _ssh_scan(
                     "msg": f"[🔄] Lost SSH connection to jump host '{host_label}'. Attempting to reconnect (attempt {attempt}/{max_reconnect_attempts} — is VPN active?)...",
                 })
             time.sleep(reconnect_interval)
+            if cancel_event is not None and cancel_event.is_set():
+                break
             resume_shell = build_remote_resume_shell(remote_dir, offset=bytes_streamed)
             try:
                 res_code, res_out, res_err = _ssh_scan(

@@ -265,6 +265,8 @@ class MtatApiMixin(_ApiMixinBase):
             return [{"range_name": request.range_name, "window": data.get("window")}]
         if not isinstance(raw_ranges, list) or not raw_ranges:
             raise ValueError("invalid ranges")
+        if len(raw_ranges) > 8:
+            raise ValueError("too many ranges (maximum 8)")
         specs: list[dict[str, Any]] = []
         for entry in raw_ranges:
             if not isinstance(entry, dict):
@@ -323,6 +325,8 @@ class MtatApiMixin(_ApiMixinBase):
                 raise ValueError("invalid CA bundle")
             ca_file = ca_file.strip()
             if ca_file:
+                if ca_file.startswith("\\\\") or ca_file.startswith("//"):
+                    raise ValueError("Network/UNC CA bundle paths are not allowed.")
                 is_pem = ca_file.lstrip().startswith("-----BEGIN CERTIFICATE-----")
                 if self._is_remote_server():
                     if not is_pem:

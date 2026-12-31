@@ -10,7 +10,6 @@ import logging
 from typing import Any
 
 from vcf_hci.plugins.esxi_usb import targets_from_property_rows
-from vcf_hci.web.plugin_credentials import resolve_plugin_credentials
 from vcf_hci.wizard.dedupe import filter_esxi_targets
 
 logger = logging.getLogger("vcf_assess")
@@ -20,12 +19,8 @@ _NO_STORE = {"Cache-Control": "no-store"}
 def handle_esxi_targets(handler: Any) -> None:
     if handler._vinv_guard() is None:
         return
-    data = handler._read_json_body()
-    if not isinstance(data, dict):
-        handler._send_json({"error": "Expected a JSON object."}, 400, extra_headers=_NO_STORE)
-        return
-    data = dict(data)
-    if not resolve_plugin_credentials(handler, data, "vcenter"):
+    data = handler._vinv_body()
+    if data is None:
         return
     request = handler._vinv_request(data)
     if request is None:
@@ -112,10 +107,20 @@ def handle_esxi_scan(handler: Any) -> None:
 
     from vcf_hci.logging_utils import normalize_output_dir, sanitize_filename
     from vcf_hci.plugins.esxi_usb import scan_via_esxi
+    from vcf_hci.web.desktop import _is_safe_desktop_folder
     from vcf_hci.web.scan_worker import _cancel_event, _regenerate_fleet_artifacts, _state, _state_lock
 
+    raw_output_dir = data.get("output_dir")
+    if raw_output_dir is not None and not isinstance(raw_output_dir, str):
+        handler._send_json({"error": "output_dir must be a string."}, 400)
+        return
+    base_dir = normalize_output_dir(raw_output_dir)
+    if not _is_safe_desktop_folder(base_dir):
+        handler._send_json({"error": "output_dir is outside allowed directories."}, 400)
+        return
+
     scan_id = uuid.uuid4().hex
-    outdir = os.path.join(normalize_output_dir(data.get("output_dir")), sanitize_filename("ESXi_" + scan_id))
+    outdir = os.path.join(base_dir, sanitize_filename("ESXi_" + scan_id))
     with _state_lock:
         if _state.get("running") or _state.get("_fleet_worker_active") or _state.get("_fleet_operation"):
             handler._send_json({"error": "A hardware scan is already running."}, 409)

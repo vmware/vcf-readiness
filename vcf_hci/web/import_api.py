@@ -155,6 +155,26 @@ class ImportApiMixin(_ApiMixinBase):
         self, results: List[Dict[str, Any]], base_outdir: str, source_label: str = "summary",
         source_archive: Optional[str] = None,
     ) -> None:
+        if not results or not all(isinstance(r, dict) for r in results):
+            self._send_json({"error": "All imported host results must be JSON objects"}, 400)
+            return
+        completed_ok = False
+        try:
+            self._process_imported_results_inner(
+                results, base_outdir, source_label=source_label, source_archive=source_archive,
+            )
+            completed_ok = True
+        finally:
+            if not completed_ok:
+                with _state_lock:
+                    if _state.get("is_import"):
+                        _state["running"] = False
+                        _state["is_import"] = False
+
+    def _process_imported_results_inner(
+        self, results: List[Dict[str, Any]], base_outdir: str, source_label: str = "summary",
+        source_archive: Optional[str] = None,
+    ) -> None:
         scan_id = "import_" + os.urandom(4).hex()
         outdir = create_scan_output_dir(base_dir=base_outdir, host_count=len(results), save_json=True)
         data_dir = os.path.join(outdir, "data")
@@ -597,7 +617,7 @@ class ImportApiMixin(_ApiMixinBase):
             else:
                 results = [raw_data]
 
-        if not results:
+        if not results or not all(isinstance(r, dict) for r in results):
             self._send_json({"error": "No valid host results found in summary JSON"}, 400)
             return
 
@@ -618,6 +638,9 @@ class ImportApiMixin(_ApiMixinBase):
         except (ValueError, TypeError):
             content_length = 0
 
+        if content_length <= 0:
+            self._send_json({"error": "A positive Content-Length header is required"}, 411)
+            return
         max_allowed = 512 * 1024 * 1024  # 512 MB cap for scan packages / zip archives
         if content_length > max_allowed:
             self._send_json({"error": f"Uploaded file exceeds limit of {max_allowed} bytes (512 MB)"}, 413)

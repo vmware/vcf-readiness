@@ -376,13 +376,12 @@ def evaluate_drive_fw(
         return f"<code>{html.escape(str(fw))}</code>"
     latest  = str(baseline.get("latest") or "").upper()
     min_rec = str(baseline.get("min_recommended") or "").upper()
-    fw_up   = str(fw or "").upper()
-    if fw_up >= latest:
+    if latest and _compare_fw_versions(fw, latest) >= 0:
         return (
             f"<code style='color:var(--success);font-weight:600'>{html.escape(str(fw))}</code>"
             f"<br><span style='font-size:.72rem;color:var(--success)'>✓ Certified ({html.escape(latest)})</span>"
         )
-    if fw_up >= min_rec:
+    if min_rec and _compare_fw_versions(fw, min_rec) >= 0:
         return (
             f"<code style='color:var(--success);font-weight:600'>{html.escape(str(fw))}</code>"
             f"<br><span style='font-size:.72rem;color:var(--success)'>✓ Certified</span> "

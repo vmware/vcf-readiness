@@ -50,21 +50,25 @@ def usable_temperature(temp_c: Any, temp_max: Any = None) -> Optional[float]:
     Sentinel rule: 255 °C is treated as an invalid sensor reading (common on iLO)
     when temp_max is missing or 0.
     """
-    if temp_c is None:
+    if temp_c is None or isinstance(temp_c, bool):
         return None
     try:
         val = float(temp_c)
     except (ValueError, TypeError):
         return None
 
+    # Dell iDRAC and HPE iLO use 0 or 255 for missing/disabled sensors
+    if val <= 0.0 or val >= 150.0:
+        return None
+
     max_val = None
-    if temp_max is not None:
+    if temp_max is not None and not isinstance(temp_max, bool):
         try:
             max_val = float(temp_max)
         except (ValueError, TypeError):
             max_val = None
 
-    if val == 255.0 and (max_val is None or max_val <= 0.0):
+    if max_val is not None and max_val > 0.0 and val > max_val + 50.0:
         return None
 
     return val
@@ -307,64 +311,83 @@ def collect_ops_telemetry(collector: Any, cached_uris: Optional[Dict[str, Any]] 
                     except (ValueError, TypeError):
                         pass
 
-    redundant = bool(psu_status.get("redundant", False))
+    redundant = psu_status.get("redundant")
 
     # Extract PSUs and line voltage / output watts
     psus: List[Dict[str, Any]] = []
     volts: Optional[float] = None
 
-    # Inspect raw power supplies if available. Legacy Power carries an inline
-    # PowerSupplies[] list; PowerSubsystem carries a collection link instead.
-    raw_psus: List[Dict[str, Any]] = []
-    if raw_power and isinstance(raw_power, dict):
-        raw_psus = _resolve_member_dicts(collector, raw_power.get("PowerSupplies"))
-    elif hasattr(collector, "_get") and chassis_uri:
-        p_doc = collector._get(f"{chassis_uri.rstrip('/')}/Power") or {}
-        if isinstance(p_doc, dict):
-            raw_psus = _resolve_member_dicts(collector, p_doc.get("PowerSupplies"))
-
+    # Inspect raw power supplies if needed (e.g. collector mixin omitted voltage/output).
     psu_base_list = psu_status.get("psus", [])
+    needs_raw_psus = (not psu_base_list) or any(
+        (
+            isinstance(p, dict)
+            and p.get("output_watts") is None
+            and p.get("last_power_output_watts") is None
+        ) or (
+            isinstance(p, dict) and p.get("input_voltage") is None
+        )
+        for p in psu_base_list
+    )
+    raw_psus: List[Dict[str, Any]] = []
+    if needs_raw_psus:
+        if raw_power and isinstance(raw_power, dict):
+            raw_psus = _resolve_member_dicts(collector, raw_power.get("PowerSupplies"))
+        elif hasattr(collector, "_get") and chassis_uri:
+            p_doc = collector._get(f"{chassis_uri.rstrip('/')}/Power") or {}
+            if isinstance(p_doc, dict) and not p_doc.get("error"):
+                raw_psus = _resolve_member_dicts(collector, p_doc.get("PowerSupplies"))
+
+    def _float_or_none(val: Any) -> Optional[float]:
+        if val is None or isinstance(val, bool):
+            return None
+        try:
+            return float(val)
+        except (ValueError, TypeError):
+            return None
+
     if psu_base_list:
         for idx, p in enumerate(psu_base_list):
+            if not isinstance(p, dict):
+                continue
             raw_match = raw_psus[idx] if idx < len(raw_psus) and isinstance(raw_psus[idx], dict) else {}
-            line_v = raw_match.get("LineInputVoltage")
-            out_w = raw_match.get("LastPowerOutputWatts") or raw_match.get("PowerOutputWatts")
-            try:
-                line_v_num = float(line_v) if line_v is not None else None
-            except (ValueError, TypeError):
-                line_v_num = None
-            try:
-                out_w_num = float(out_w) if out_w is not None else None
-            except (ValueError, TypeError):
-                out_w_num = None
+            line_v_num = _float_or_none(
+                p.get("input_voltage") if p.get("input_voltage") is not None else raw_match.get("LineInputVoltage")
+            )
+            raw_out = p.get("output_watts")
+            if raw_out is None:
+                raw_out = p.get("last_power_output_watts")
+            if raw_out is None:
+                raw_out = raw_match.get("LastPowerOutputWatts")
+            if raw_out is None:
+                raw_out = raw_match.get("PowerOutputWatts")
+            out_w_num = _float_or_none(raw_out)
+            in_w_num = _float_or_none(p.get("input_watts") if p.get("input_watts") is not None else raw_match.get("PowerInputWatts"))
 
             if volts is None and line_v_num is not None:
                 volts = line_v_num
 
-            psus.append({
+            entry = {
                 "name": p.get("name", f"PSU{idx+1}"),
                 "model": p.get("model", "Unknown"),
                 "wattage": p.get("wattage"),
-                "output_watts": out_w_num if out_w_num is not None else p.get("wattage"),
+                "output_watts": out_w_num,
                 "input_voltage": line_v_num,
                 "health": p.get("health", "Unknown"),
                 "state": p.get("state", "Unknown"),
-            })
+            }
+            if in_w_num is not None:
+                entry["input_watts"] = in_w_num
+            psus.append(entry)
     elif raw_psus:
         for idx, rp in enumerate(raw_psus):
             if not isinstance(rp, dict):
                 continue
             status = rp.get("Status") or {}
-            line_v = rp.get("LineInputVoltage")
-            out_w = rp.get("LastPowerOutputWatts") or rp.get("PowerOutputWatts")
-            try:
-                line_v_num = float(line_v) if line_v is not None else None
-            except (ValueError, TypeError):
-                line_v_num = None
-            try:
-                out_w_num = float(out_w) if out_w is not None else None
-            except (ValueError, TypeError):
-                out_w_num = None
+            line_v_num = _float_or_none(rp.get("LineInputVoltage"))
+            out_w_num = _float_or_none(
+                rp.get("LastPowerOutputWatts") if rp.get("LastPowerOutputWatts") is not None else rp.get("PowerOutputWatts")
+            )
 
             if volts is None and line_v_num is not None:
                 volts = line_v_num
@@ -373,7 +396,7 @@ def collect_ops_telemetry(collector: Any, cached_uris: Optional[Dict[str, Any]] 
                 "name": rp.get("Name", f"PSU{idx+1}"),
                 "model": rp.get("Model") or rp.get("PartNumber", "Unknown"),
                 "wattage": rp.get("PowerCapacityWatts"),
-                "output_watts": out_w_num if out_w_num is not None else rp.get("PowerCapacityWatts"),
+                "output_watts": out_w_num,
                 "input_voltage": line_v_num,
                 "health": status.get("Health", "Unknown"),
                 "state": status.get("State", "Unknown"),

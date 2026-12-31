@@ -292,11 +292,12 @@ def _handle_completed_host(future: Any, ip: str, ctx: Any) -> None:
                                 "actions": actions_catalog,
                             })
                             zf.writestr("actions_manifest.json", json.dumps(act_summary_to_zip, indent=2))
+                        from vcf_hci.collector.crawler import strip_internal_redfish_keys
                         from vcf_hci.security.redaction import sanitize_security_secrets
                         for uri, payload in raw_cap.items():
                             clean_path = uri.lstrip("/")
                             archive_name = f"{clean_path}/index.json"
-                            safe_payload = sanitize_security_secrets(payload)
+                            safe_payload = sanitize_security_secrets(strip_internal_redfish_keys(payload))
                             formatted_json = json.dumps(safe_payload, indent=2, separators=(",", ": "))
                             zf.writestr(archive_name, formatted_json)
                     _scan_log(ctx, f"  [📦] DMTF Redfish Mockup Archive ({len(raw_cap)} endpoints)  →  data/{_mk_zip_name}")

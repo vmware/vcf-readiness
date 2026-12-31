@@ -8,6 +8,7 @@ from typing import Any, Optional
 from vcf_hci.bios.x2apic import refresh_x2apic_guidance
 from vcf_hci.branding import MARK_SVG
 from vcf_hci.collector.oem.dell_storage import normalize_dell_backplanes
+from vcf_hci.compat_engine import VCF9CompatibilityEngine
 from vcf_hci.report.fleet.escape import _xe
 from vcf_hci.report.fleet.fc_matrix import build_fleet_fc_matrix_html
 from vcf_hci.report.fleet.switch_matrix import build_fleet_switch_matrix_html
@@ -80,16 +81,18 @@ def build_combined_summary_rows(all_results: list, obfuscated: bool, page_salt: 
         ci = si.get("cpu_summary", {})
         all_drv = [d for ctrl in data.get("storage_subsystem", []) for d in ctrl.get("drives", [])]
         esa_n = sum(1 for d in all_drv if d.get("category") == "vSAN ESA/OSA NVMe")
-        osa_n = sum(1 for d in all_drv if d.get("category") in ("vSAN OSA Only", "vSAN OSA SAS/SATA"))
+        osa_n = sum(1 for d in all_drv if d.get("category") == "vSAN OSA SAS/SATA")
+        osa_nvme_n = sum(1 for d in all_drv if d.get("category") == "vSAN OSA Only")
+        esa_nvme_tb = round(sum(d.get("capacity_gb", 0) for d in all_drv if d.get("category") == "vSAN ESA/OSA NVMe") / 1000, 1)
         verdict = ci.get("verdict", "")
         if cpu_verdict_unassessed(verdict):
             cpu_cls = "info"
             cpu_td = "Not assessed"
             _cpu_sort = "5"
             _row_unsupported = "0"
-        elif "Unsupported" in verdict:
+        elif "Unsupported" in verdict or "Not VCF-Eligible" in verdict or "\U0001f534" in verdict:
             cpu_cls = "danger"
-            cpu_td = "🔴 Unsupported"
+            cpu_td = "🔴 Not VCF-Eligible" if "Not VCF-Eligible" in verdict else "🔴 Unsupported"
             _cpu_sort = "4"
             _row_unsupported = "1"
         elif "Override Required" in verdict or "9.1 Only" in verdict:
@@ -108,17 +111,52 @@ def build_combined_summary_rows(all_results: list, obfuscated: bool, page_salt: 
             _cpu_sort = "1"
             _row_unsupported = "0"
 
-        esa_cls = "success" if esa_n >= 2 else ("warning" if (osa_n >= 2 or esa_n + osa_n >= 2) else "danger")
-        if esa_n >= 2:
+        vmd_on = (data.get("bios_checks") or {}).get("vmd_enabled_flag", False)
+        trimode_nvme = sum(1 for d in all_drv if d.get("behind_trimode") or d.get("category") == "Unsupported NVMe Tri-Mode")
+        raid_nvme = sum(1 for d in all_drv if d.get("category") == "Unsupported NVMe RAID" and not d.get("behind_trimode"))
+        max_nic = max(
+            (max((p.get("current_speed_gbps", 0) or 0 for p in n.get("ports", [])), default=0)
+             for n in data.get("network_adapters", [])),
+            default=0,
+        )
+        vsan_verdict, _vsan_detail = VCF9CompatibilityEngine.evaluate_vsan(
+            esa_n,
+            osa_n,
+            max_nic,
+            vmd_enabled=vmd_on,
+            trimode_nvme_count=trimode_nvme,
+            raid_nvme_count=raid_nvme,
+            osa_nvme_count=osa_nvme_n,
+            total_nvme_tb=esa_nvme_tb,
+        )
+        if "ESA Ready" in vsan_verdict:
+            esa_cls = "success"
             esa_td = f"🟢 ESA ({esa_n} NVMe)"
-        elif osa_n >= 2 or (esa_n + osa_n >= 2):
-            if esa_n > 0 and osa_n > 0:
-                esa_td = f"🟡 OSA ({esa_n} ESA + {osa_n} OSA)"
+        elif "ESA Storage Met" in vsan_verdict:
+            esa_cls = "warning"
+            esa_td = f"🟡 ESA Storage Met ({esa_n} NVMe)"
+        elif "OSA" in vsan_verdict:
+            esa_cls = "warning"
+            total_osa = osa_n + osa_nvme_n
+            if esa_n > 0 and total_osa > 0:
+                esa_td = f"🟡 OSA ({esa_n} ESA + {total_osa} OSA)"
             elif esa_n > 0:
                 esa_td = f"🟡 OSA ({esa_n} NVMe)"
+            elif osa_nvme_n > 0:
+                esa_td = f"🟡 OSA ({osa_nvme_n} NVMe)"
             else:
                 esa_td = f"🟡 OSA ({osa_n} drives)"
+        elif "Intel VMD Enabled" in vsan_verdict:
+            esa_cls = "danger"
+            esa_td = f"🔴 VMD Enabled ({esa_n} NVMe)"
+        elif "Tri-Mode RAID" in vsan_verdict:
+            esa_cls = "danger"
+            esa_td = f"🔴 Tri-Mode RAID ({trimode_nvme} NVMe)"
+        elif "Behind RAID" in vsan_verdict or "NVMe Behind RAID" in vsan_verdict:
+            esa_cls = "danger"
+            esa_td = f"🔴 Behind RAID ({raid_nvme} NVMe)"
         else:
+            esa_cls = "danger"
             esa_td = "🔴 None"
         _esa_sort = str(esa_n)
         memory_tiering = host_memory_tiering_drives(data, json_hcl)

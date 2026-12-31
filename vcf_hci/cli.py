@@ -681,6 +681,8 @@ Examples:
         include_raw=args.include_raw,
         combined=not args.no_combined,
         csv_path=args.csv,
+        hcl_bundle_path=args.import_hcl,
+        refresh_hcl=bool(args.refresh_hcl),
         excel=args.excel,
         export_sheets=(args.excel or args.csv_export),
         host_timeout=args.host_timeout,

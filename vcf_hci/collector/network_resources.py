@@ -298,6 +298,19 @@ def collect_adapter_ports(self: NetworkCollector, adapter: dict, adapter_uri: st
                 port_mac = network_port_mac(port)
                 t_info = self.oem_port_transceiver(port) if hasattr(self, "oem_port_transceiver") else {}
                 port_record = parse_network_port(port, idx, final_speed, port_mac, t_info)
+                read_counters_detail = getattr(self, "oem_port_frame_counters_detail", None)
+                if read_counters_detail is not None:
+                    counters, counter_meta = read_counters_detail(port)
+                    if counters:
+                        port_record["frame_counters"] = counters
+                    if counter_meta:
+                        port_record["frame_counters_meta"] = counter_meta
+                else:
+                    read_counters = getattr(self, "oem_port_frame_counters", None)
+                    if read_counters is not None:
+                        counters = read_counters(port)
+                        if counters:
+                            port_record["frame_counters"] = counters
                 dynamic_ports.append(port_record)
             except Exception as p_exc:
                 logger.debug("Error parsing NIC port detail: %s", p_exc)

@@ -27,8 +27,10 @@ def is_vmd_active_in_bios(bios_checks: Optional[Dict[str, Any]]) -> bool:
     if isinstance(attrs, dict):
         for k, v in attrs.items():
             if "vmd" in k.lower():
-                val_str = str(v).lower()
-                if any(on in val_str for on in ("enabled", "enable", "vmdenabled", "auto", "1", "true")):
+                val_str = str(v).strip().lower()
+                if any(off in val_str for off in ("disable", "notenabled", "false", "off")):
+                    continue
+                if val_str in ("enabled", "enable", "vmdenabled", "auto", "1", "true"):
                     return True
     return False
 
@@ -362,7 +364,15 @@ def enrich_storage(
                                     drive["defective_fw_advisory"] = defect.get("advisory", "")
                                 if "fw_eval" not in drive:
                                     try:
-                                        drive["fw_eval"] = evaluate_drive_fw(d_model, d_fw)
+                                        drive["fw_eval"] = evaluate_drive_fw(
+                                            d_model,
+                                            d_fw,
+                                            hcl_data=json_hcl,
+                                            vid=str(drive.get("vendor_id") or ""),
+                                            did=str(drive.get("device_id") or ""),
+                                            svid=str(drive.get("subsystem_vendor_id") or ""),
+                                            ssid=str(drive.get("subsystem_id") or ""),
+                                        )
                                     except Exception as exc:
                                         logger.debug("Failed evaluating drive firmware for %s: %s", d_model, exc)
 

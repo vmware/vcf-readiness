@@ -75,8 +75,11 @@ def enrich_oem_baseline(host_data: Dict[str, Any], system: Dict[str, Any]) -> No
         compat.get("esa_ready")
         or compat.get("esa_storage_met")
         or any(
-            str(d.get("protocol", "")).upper() == "NVME"
-            for d in (host_data.get("storage_subsystem") or [])
+            "NVME" in str(d.get("protocol", "")).upper()
+            for c in (host_data.get("storage_subsystem") or [])
+            if isinstance(c, dict)
+            for d in (c.get("drives") or [])
+            if isinstance(d, dict) and d.get("populated", True) and not d.get("is_boot") and d.get("category") != "Boot Device"
         )
     )
 

@@ -179,8 +179,8 @@ class VcenterAdapter:
     def _read(self, operation: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         try:
             return operation(*args, **kwargs)
-        except self._sdk.vmodl.fault.InvalidProperty:
-            raise self._sdk.vmodl.fault.InvalidProperty() from None
+        except self._sdk.vmodl.query.InvalidProperty:
+            raise self._sdk.vmodl.query.InvalidProperty() from None
         except Exception as exc:
             raise connection_error(exc, "inventory/performance query") from None
 
@@ -408,7 +408,7 @@ class VcenterAdapter:
             supported = True
             try:
                 hosts = self._properties(self._sdk.vim.HostSystem, VCENTER_FULL_PROPERTIES + _HOST_QUICK_PROPERTIES, scope, limits.MAX_HOSTS)
-            except self._sdk.vmodl.fault.InvalidProperty:
+            except self._sdk.vmodl.query.InvalidProperty:
                 supported = False
                 hosts = self._properties(self._sdk.vim.HostSystem, VCENTER_LEGACY_PROPERTIES + _HOST_QUICK_PROPERTIES, scope, limits.MAX_HOSTS)
             raw_vms = self._properties(self._sdk.vim.VirtualMachine, _VM_PROPERTIES, scope, limits.MAX_VMS)

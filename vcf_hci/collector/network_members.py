@@ -305,6 +305,7 @@ def collect_physical_adapter(
     # Firmware version: standard field first, then OEM hook fallbacks
     fw_version = self.oem_nic_firmware(adapter)
 
+    adapter = dict(adapter)
     adapter["resolved_name"] = resolved_name
     pci_info = extract_pci_ids_from_dict(adapter, get_fn=self._get)
     if not pci_info["pci_quad"] and pcie_cache:

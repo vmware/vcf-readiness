@@ -270,6 +270,35 @@ SWITCH_HARDWARE_CATALOG = [
         "is_high_radix": False,
     },
 
+    # ── HPE BladeSystem c-Class Virtual Connect & Blade Switches ─────────────
+    {
+        "patterns": [r"Virtual Connect FlexFabric-20/40", r"VC FlexFabric-20/40", r"FlexFabric 10Gb/24-Port", r"Virtual Connect Flex-10/10D", r"VC Flex-10"],
+        "vendor": "HPE",
+        "asic_family": "HPE BladeSystem Virtual Connect FlexFabric",
+        "buffer_tier": BUFFER_TIER_STANDARD,
+        "buffer_desc": "BladeSystem c-Class Converged Virtual Connect Fabric",
+        "form_factor": "modular_chassis",
+        "is_high_radix": False,
+    },
+    {
+        "patterns": [r"HPE\s+6125XLG", r"HPE\s+6127XLG", r"HPE\s+6125G", r"\b6125XLG\b", r"\b6127XLG\b"],
+        "vendor": "HPE",
+        "asic_family": "HPE Comware BladeSystem Interconnect Switch",
+        "buffer_tier": BUFFER_TIER_STANDARD,
+        "buffer_desc": "BladeSystem c-Class Top-of-Blade Switch Module",
+        "form_factor": "modular_chassis",
+        "is_high_radix": False,
+    },
+    {
+        "patterns": [r"HPE BladeSystem.*Pass-Thru", r"10GbE Pass-Thru"],
+        "vendor": "HPE",
+        "asic_family": "BladeSystem Direct Electrical/Optical Pass-Thru",
+        "buffer_tier": BUFFER_TIER_STANDARD,
+        "buffer_desc": "Unbuffered Direct Blade-to-ToR Pass-Thru Interconnect",
+        "form_factor": "modular_chassis",
+        "is_high_radix": False,
+    },
+
     # ── Cisco UCS Fabric Interconnects & IOMs ──────────────────────────────────
     {
         "patterns": [r"UCS-FI-6536", r"UCS 6536", r"UCS-FI-6454", r"UCS 6454", r"UCS-FI-6332", r"UCS 6332", r"UCS 6248", r"UCS 6296"],

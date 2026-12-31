@@ -123,6 +123,7 @@ def scan_hosts(
     site: Optional[str] = None,
     collector_id: Optional[str] = None,
     allow_timeout_retry: bool = True,
+    refresh_hcl: bool = False,
 ) -> dict:
     """Execute multi-threaded scan across target_ips and generate reports.
 
@@ -236,7 +237,7 @@ def scan_hosts(
         except Exception as _exc:
             logger.debug(f"Failed loading specified HCL bundle: {_exc}")
 
-    if not json_hcl:
+    if not json_hcl and not refresh_hcl:
         auto_bundle_path = ensure_auto_hcl_bundle(max_age_days=30)
         if auto_bundle_path:
             try:
@@ -245,7 +246,7 @@ def scan_hosts(
                 logger.debug(f"Failed loading auto HCL bundle: {_exc}")
 
     if not json_hcl:
-        json_hcl = load_vsan_hcl_json(max_age_days=30)
+        json_hcl = load_vsan_hcl_json(refresh_live=refresh_hcl, max_age_days=30)
         csv_db = load_optional_vsan_csv(csv_path)
 
     effective_threads = max(1, threads)

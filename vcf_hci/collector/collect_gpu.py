@@ -642,6 +642,7 @@ class _GPUMixin(_CollectorBase):
                         funcs = extract_pcie_functions(dev, get_fn=self._get)
 
                 slots.append({
+                    "id": s.get("Id") or s.get("MemberId") or s.get("@odata.id") or f"Slot-{idx}",
                     "slot_label":          slot_label,
                     "lanes":               lanes,
                     "pcie_type":           pcie_type,

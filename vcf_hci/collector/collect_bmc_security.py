@@ -694,8 +694,18 @@ class _BmcSecurityMixin(_CollectorBase):
             if k in raw_cert:
                 res[k] = raw_cert[k]
         for k in ("Certificates", "CertificateLocations"):
-            if k in raw_cert and isinstance(raw_cert[k], (list, tuple)):
-                res[f"{k}Count"] = len(raw_cert[k])
+            if k in raw_cert:
+                val = raw_cert[k]
+                if isinstance(val, (list, tuple)):
+                    res[f"{k}Count"] = len(val)
+                elif isinstance(val, dict):
+                    members = val.get("Members")
+                    if isinstance(members, (list, tuple)):
+                        res[f"{k}Count"] = len(members)
+                    elif val.get("Members@odata.count") is not None:
+                        res[f"{k}Count"] = val.get("Members@odata.count")
+                    elif val.get("@odata.id"):
+                        res[f"{k}Link"] = val["@odata.id"]
         return res
 
     def collect_bmc_security_evidence(self) -> Dict[str, Any]:
@@ -821,6 +831,10 @@ class _BmcSecurityMixin(_CollectorBase):
                         "securebootmode",
                         "securebootpolicy",
                         "securebootstatus",
+                        "trustedcomputinggroup_tpmdevice",
+                        "trustedcomputinggroup_devicestatus",
+                        "processors_trustedexecutiontechnology",
+                        "txtsupport",
                     }
                     filtered_bios = {
                         k: v for k, v in bios_attrs.items()

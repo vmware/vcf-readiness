@@ -304,6 +304,107 @@ class HPECollector(GenericCollector):
 
         return res
 
+    def _extract_port_frame_counters(self, port_json: dict) -> Tuple[Dict[str, int], Dict[str, str]]:
+        """Read frame counts from iLO OEM fields or standard Redfish PortMetrics."""
+        counters: Dict[str, int] = {}
+        if not isinstance(port_json, dict):
+            return counters, {"source": "none", "status": "absent"}
+
+        def _read_hpe_oem(payload: dict) -> bool:
+            found = False
+            for key, name in (
+                ("GoodReceives", "good_rx_frames"),
+                ("GoodTransmits", "good_tx_frames"),
+                ("BadReceives", "bad_rx_frames"),
+                ("BadTransmits", "bad_tx_frames"),
+            ):
+                if name in counters:
+                    continue
+                for namespace in ("Hpe", "Hp"):
+                    value = get_nested(payload, "Oem", namespace, key)
+                    if type(value) is int and value >= 0:
+                        counters[name] = value
+                        found = True
+                        break
+            return found
+
+        oem_port_found = _read_hpe_oem(port_json)
+
+        metrics = port_json.get("Metrics")
+        if not isinstance(metrics, dict):
+            return counters, {"source": "oem_hpe_network_port" if counters else "none", "status": "observed" if counters else "absent"}
+
+        metrics_uri = metrics.get("@odata.id")
+        if (
+            isinstance(metrics_uri, str)
+            and metrics_uri
+            and not any(k in metrics for k in ("Networking", "Ethernet", "Oem", "RXErrors", "TXErrors"))
+            and hasattr(self, "_get")
+        ):
+            if self.endpoint_in_resource_directory(metrics_uri) is False:
+                return counters, {
+                    "source": "oem_hpe_network_port" if counters else "redfish_port_metrics",
+                    "status": "observed" if counters else "unsupported",
+                }
+            fetched = self._get(metrics_uri, timeout=5, critical=False)
+            if not isinstance(fetched, dict) or fetched.get("error"):
+                return counters, {
+                    "source": "oem_hpe_network_port" if counters else "redfish_port_metrics",
+                    "status": "observed" if counters else "absent",
+                }
+            metrics = fetched
+
+        if not isinstance(metrics, dict) or metrics.get("error"):
+            return counters, {
+                "source": "oem_hpe_network_port" if counters else "redfish_port_metrics",
+                "status": "observed" if counters else "absent",
+            }
+
+        oem_found = _read_hpe_oem(metrics)
+        standard_paths = (
+            ("rx_frames", (("Networking", "RXFrames"), ("Ethernet", "FramesReceivedOK"))),
+            ("tx_frames", (("Networking", "TXFrames"), ("Ethernet", "FramesTransmittedOK"))),
+            ("rx_errors", (("RXErrors",), ("Networking", "RXFCSErrors"), ("Networking", "RXFrameAlignmentErrors"))),
+            ("tx_errors", (("TXErrors",), ("Networking", "TXDiscards"), ("Networking", "TXExcessiveCollisions"))),
+        )
+        std_found = False
+        for name, paths in standard_paths:
+            if name in counters:
+                continue
+            for path in paths:
+                value = get_nested(metrics, *path)
+                if type(value) is int and value >= 0:
+                    counters[name] = value
+                    std_found = True
+                    break
+
+        if counters:
+            source = "oem_hpe_network_port" if ((oem_port_found or oem_found) and not std_found) else "redfish_port_metrics"
+            return counters, {"source": source, "status": "observed"}
+        return counters, {"source": "redfish_port_metrics", "status": "absent"}
+
+    def oem_port_frame_counters(self, port_json: dict) -> Dict[str, int]:
+        """Read the frame counts supplied by an iLO physical port."""
+        counters, _ = self._extract_port_frame_counters(port_json)
+        return counters
+
+    def oem_port_frame_counters_detail(self, port_json: dict) -> Tuple[Dict[str, int], Dict[str, str]]:
+        """Return (counters, metadata) for port frame counts without extra probes."""
+        return self._extract_port_frame_counters(port_json)
+
+    def oem_psu_capacity(self, psu_json: dict) -> Optional[int]:
+        """Read explicit HPE OEM PSU rated capacity (never live output)."""
+        if not isinstance(psu_json, dict):
+            return None
+        for namespace in ("Hpe", "Hp"):
+            for key in ("PowerCapacityWatts", "MaxPowerCapacityWatts"):
+                val = get_nested(psu_json, "Oem", namespace, key)
+                if type(val) is int and val > 0:
+                    return val
+                if isinstance(val, float) and val > 0:
+                    return int(val)
+        return None
+
     def oem_license_info(self, mgr_data: dict, sys_data: dict) -> dict:
         """Keep edition, term and expiry separate; infer no metric entitlement."""
         from html import escape

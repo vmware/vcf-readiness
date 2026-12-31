@@ -86,6 +86,22 @@ def _obf_label(salt: str, prefix: str, value: str) -> str:
     return f"{prefix}-{_obf_hash(salt, value, 6)}"
 
 
+_CERT_SERIAL_RE = re.compile(r"(?:[0-9A-Fa-f]{2}:)+[0-9A-Fa-f]{2}")
+
+
+def _obf_cert_serial(salt: str, value: str) -> str:
+    """Hash a colon-delimited hex Certificate.SerialNumber while preserving byte count."""
+    n_bytes = len(value.strip().split(":"))
+    hex_chars: List[str] = []
+    chunk_idx = 0
+    while len(hex_chars) < n_bytes * 2:
+        digest = hashlib.sha256(f"{salt}:cert_serial:{value}:{chunk_idx}".encode("utf-8", errors="replace")).hexdigest().upper()
+        hex_chars.extend(digest)
+        chunk_idx += 1
+    joined = "".join(hex_chars[: n_bytes * 2])
+    return ":".join(joined[i:i + 2] for i in range(0, len(joined), 2))
+
+
 def _obf_nqn(salt: str, value: str) -> str:
     """Hash an NVMe Qualified Name (NQN) to a deterministic fictitious Rainpole token."""
     h = _obf_hash(salt, value, 12).lower()
@@ -171,6 +187,8 @@ def obfuscate_identity_references(
             token = f"{digest[:8]}-{digest[8:12]}-{digest[12:16]}-{digest[16:20]}-{digest[20:]}"
         elif kind == "account":
             token = _obf_label(salt, "USER", value)
+        elif kind == "serial" and _CERT_SERIAL_RE.fullmatch(value.strip()):
+            token = _obf_cert_serial(salt, value)
         else:
             token = _obf_label(salt, "SN" if kind == "serial" else "ASSET", value)
         if key is not None and token not in key.mapping:

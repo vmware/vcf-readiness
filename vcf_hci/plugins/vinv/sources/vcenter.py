@@ -618,12 +618,19 @@ class VinvVcenterAdapter:
                 warnings.append(f"CDP/LLDP hints unavailable for {hint_failures} host(s)")
 
             step(7, "Building cluster, storage and switch tabs")
+            rules_by_vm: Dict[str, List[tuple]] = {}
+            for cluster in clusters:
+                for rule in rows.g(cluster.get("configurationEx"), "rule") or ():
+                    r_key = rows._s(rows.g(rule, "key"))
+                    r_name = rows._s(rows.g(rule, "name"))
+                    for vm_ref in rows.g(rule, "vm") or ():
+                        vm_id = rows.moid(vm_ref)
+                        if vm_id:
+                            rules_by_vm.setdefault(vm_id, []).append((r_key, r_name))
             for record in tabs.get("vInfo", ()):
-                cluster = next((c for c in clusters if rows._s(c.get("name")) == record.get("Cluster")), {})
-                rules = [r for r in rows.g(cluster.get("configurationEx"), "rule") or ()
-                         if record.get("VM ID") in {rows.moid(v) for v in rows.g(r, "vm") or ()}]
-                record["Cluster rule(s)"] = ", ".join(rows._s(rows.g(r, "key")) for r in rules)
-                record["Cluster rule name(s)"] = ", ".join(rows._s(rows.g(r, "name")) for r in rules)
+                rules = rules_by_vm.get(record.get("VM ID") or "", ())
+                record["Cluster rule(s)"] = ", ".join(r[0] for r in rules)
+                record["Cluster rule name(s)"] = ", ".join(r[1] for r in rules)
             tabs["vCluster"] = [rows.build_cluster_record(c, inv) for c in clusters]
             tabs["vRP"] = [rows.build_resource_pool_record(p, inv) for p in pools]
             tabs["vDatastore"] = [rows.build_datastore_record(d, inv) for d in datastores]

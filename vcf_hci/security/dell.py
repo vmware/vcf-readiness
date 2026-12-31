@@ -317,9 +317,12 @@ def evaluate_c04_tls_ciphers(attrs: Dict[str, Any]) -> Dict[str, Any]:
         normalized_value=s,
     )]
 
-    s_upper = s.upper()
-    weak_tokens = ["RC4", "3DES", "DES", "MD5", "EXPORT", "NULL"]
-    found_weak = [t for t in weak_tokens if t in s_upper and f"!{t}" not in s_upper]
+    weak_tokens = ("RC4", "3DES", "DES", "MD5", "EXPORT", "NULL", "CBC")
+    tokens = [tok.strip().upper() for tok in s.replace(",", ":").replace(" ", ":").split(":") if tok.strip()]
+    active_tokens = [tok for tok in tokens if not tok.startswith(("!", "-"))]
+    found_weak = sorted({
+        wt for tok in active_tokens for wt in weak_tokens if wt in tok
+    })
 
     if not s or s.lower() in ("default", "none", "null") or found_weak:
         return control_finding(

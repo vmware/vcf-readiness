@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "VCF / vSphere 9.1 Readiness Assessment Tool — Redfish-based hardware compatibility scanner"
 readme = "README.md"
 license = "LicenseRef-CA-Inc"
-license-files = ["LICENSE.md", "NOTICE", "THIRD_PARTY_LICENSES.md", "licenses/pyvmomi/*"]
+license-files = ["LICENSE.md", "NOTICE", "THIRD_PARTY_LICENSES.md", "licenses/clarity-core-MIT.txt", "licenses/pyvmomi/*"]
 requires-python = ">=3.9"
 dependencies = []  # Zero external dependencies — stdlib only
 

@@ -897,32 +897,37 @@ class StdlibHTTPConnectionPool:
                     self._total_conns += 1
                     conn_to = min(timeout, self.connect_timeout) if timeout > 0 else self.connect_timeout
                     conn = self._create_connection(timeout=conn_to)
+                    # Release pool lock during blocking TCP/TLS connect so other threads
+                    # can reuse or return idle connections concurrently.
+                    self._cv.release()
                     t0 = time.time()
                     try:
                         conn.connect()
-                    except Exception:
+                    except BaseException:
+                        self._cv.acquire()
                         self._total_conns = max(0, self._total_conns - 1)
+                        self._cv.notify()
                         raise
                     handshake_ms = (time.time() - t0) * 1000
-                    with self._lock:
-                        self.connections_created += 1
-                        self.total_tls_handshake_ms += handshake_ms
+                    self._cv.acquire()
+                    if self._closed:
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                        self._total_conns = max(0, self._total_conns - 1)
+                        self._cv.notify()
+                        raise RuntimeError("Connection pool is closed")
+                    self.connections_created += 1
+                    self.total_tls_handshake_ms += handshake_ms
                     return conn, False
 
                 remaining = deadline - time.time()
                 if remaining <= 0:
-                    break
+                    raise TimeoutError("Connection pool acquisition timed out")
                 self._cv.wait(timeout=min(remaining, 0.5))
 
-            if self._closed:
-                raise RuntimeError("Connection pool is closed")
-
-            conn_to = min(timeout, self.connect_timeout) if timeout > 0 else self.connect_timeout
-            conn = self._create_connection(timeout=conn_to)
-            conn.connect()
-            with self._lock:
-                self.connections_created += 1
-            return conn, False
+            raise RuntimeError("Connection pool is closed")
 
     def _release_conn(self, conn: Union[http.client.HTTPConnection, http.client.HTTPSConnection]) -> None:
         with self._cv:

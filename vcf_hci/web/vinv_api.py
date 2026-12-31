@@ -286,8 +286,8 @@ class VinvLibrary:
                 snaps.append(entry["snapshot"])
             return snaps
 
-    def attached(self) -> Optional[VinvSnapshot]:
-        snaps = self.attached_snapshots()
+    def attached(self, session: Optional[str] = None) -> Optional[VinvSnapshot]:
+        snaps = self.attached_snapshots(session=session)
         if not snaps:
             return None
         if len(snaps) == 1:
@@ -309,24 +309,24 @@ def server_state(server: Any) -> Tuple[threading.Lock, VinvLibrary]:
     return lock, library
 
 
-def attached_snapshots(server: Any) -> List[VinvSnapshot]:
+def attached_snapshots(server: Any, session: Optional[str] = None) -> List[VinvSnapshot]:
     """All snapshots attached to the active Redfish assessment, or empty list when disabled."""
     if getattr(server, "experimental_vinv", False) is not True:
         return []
     library = getattr(server, "vinv_library", None)
     if not isinstance(library, VinvLibrary):
         return []
-    return library.attached_snapshots()
+    return library.attached_snapshots(session=session)
 
 
-def attached_snapshot(server: Any) -> Optional[VinvSnapshot]:
+def attached_snapshot(server: Any, session: Optional[str] = None) -> Optional[VinvSnapshot]:
     """Snapshot attached to the active Redfish assessment (merged if multiple), or None."""
     if getattr(server, "experimental_vinv", False) is not True:
         return None
     library = getattr(server, "vinv_library", None)
     if not isinstance(library, VinvLibrary):
         return None
-    return library.attached()
+    return library.attached(session=session)
 
 
 class VinvApiMixin(_ApiMixinBase):
@@ -449,7 +449,7 @@ class VinvApiMixin(_ApiMixinBase):
             session = self._current_session() or ""
             _, library = server_state(self.server)
             body["library"] = library.list(session) if session else []
-            body["saved_library"] = _saved_inventories()
+            body["saved_library"] = [] if self._is_remote_server() else _saved_inventories()
         self._send_json(body, extra_headers=_NO_STORE)
 
     def _api_vinv_preflight(self) -> None:
@@ -754,6 +754,9 @@ class VinvApiMixin(_ApiMixinBase):
         self._send_json({"entries": library.list(session)}, extra_headers=_NO_STORE)
 
     def _api_vinv_saved_post(self, path: str) -> None:
+        if self._is_remote_server():
+            self._send_json({"error": "Saved inventory access requires the local loopback UI."}, 403, extra_headers=_NO_STORE)
+            return
         session = self._vinv_guard()
         if session is None:
             return
@@ -787,9 +790,10 @@ class VinvApiMixin(_ApiMixinBase):
 
     def _api_vinv_reconciled_fleet(self) -> None:
         """Combined fleet HTML for the current scan, enriched with the attached vSphere snapshot."""
-        if self._vinv_guard() is None:
+        session = self._vinv_guard()
+        if session is None:
             return
-        snapshot = attached_snapshot(self.server)
+        snapshot = attached_snapshot(self.server, session=session)
         if snapshot is None:
             self._send_json({"error": "vinv_not_attached"}, 409, extra_headers=_NO_STORE)
             return

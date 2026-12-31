@@ -382,6 +382,8 @@ class _ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
         self.cert_san_names = set()
         self.tls_enabled = False
         self.update_checker = ReleaseUpdateChecker(TOOL_VERSION)
+        if ":" in (bind_host or ""):
+            self.address_family = socket.AF_INET6
         super().__init__(server_address, RequestHandlerClass, bind_and_activate)
 
     def server_close(self):
@@ -497,7 +499,8 @@ class AppHandler(GroupApiMixin, HclExportApiMixin, VdtSetupApiMixin, RemoteVdtAp
         if length <= 0 or length > body_limit:
             return {}
         try:
-            return json.loads(self.rfile.read(length))
+            parsed = json.loads(self.rfile.read(length))
+            return parsed if isinstance(parsed, dict) else {}
         except Exception:
             return {}
 
@@ -1273,10 +1276,11 @@ def make_server(
 
 def _find_free_port(preferred: int = 7182, host: str = "127.0.0.1") -> int:
     """Return ``preferred`` if available on ``host``, else a random free port."""
+    family = socket.AF_INET6 if ":" in (host or "") else socket.AF_INET
     ports = [preferred] + list(range(preferred + 1, preferred + 68))
     for port in ports:
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            with socket.socket(family, socket.SOCK_STREAM) as s:
                 if sys.platform != "win32":
                     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 elif hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -1286,7 +1290,7 @@ def _find_free_port(preferred: int = 7182, host: str = "127.0.0.1") -> int:
         except OSError:
             continue
     # Fallback: let the OS pick
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+    with socket.socket(family, socket.SOCK_STREAM) as s:
         if sys.platform != "win32":
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind((host, 0))

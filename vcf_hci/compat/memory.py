@@ -90,17 +90,16 @@ def evaluate_memory_topology(mem_details: dict, cpu_summary: Optional[dict] = No
     sock_caps = {s: sum(d.get("capacity_gb", 0) for ch in chans.values() for d in ch) for s, chans in sockets.items()}
     sock_counts = {s: sum(len(ch) for ch in chans.values()) for s, chans in sockets.items()}
 
-    if cpu_count >= 2:
-        s1_gb = sock_caps.get(1, 0)
-        s2_gb = sock_caps.get(2, 0)
-        if s1_gb != s2_gb:
-            issues.append(
-                f"<b>Asymmetric Socket Memory Allocation:</b> Socket 1 has {s1_gb} GB ({sock_counts.get(1,0)} DIMMs) "
-                f"while Socket 2 has {s2_gb} GB ({sock_counts.get(2,0)} DIMMs)."
-            )
-            recommendations.append(
-                "Re-seat DIMMs so memory capacity and DIMM count are equal between Socket 1 and Socket 2 to avoid asymmetric NUMA node latency."
-            )
+    expected_caps = [sock_caps.get(s, 0) for s in range(1, cpu_count + 1)]
+    if cpu_count >= 2 and len(set(expected_caps)) > 1:
+        parts = ", ".join(
+            f"Socket {s}: {sock_caps.get(s, 0)} GB ({sock_counts.get(s, 0)} DIMMs)"
+            for s in range(1, cpu_count + 1)
+        )
+        issues.append(f"<b>Asymmetric Socket Memory Allocation:</b> {parts}.")
+        recommendations.append(
+            "Re-seat DIMMs so memory capacity and DIMM count are equal across all populated sockets to avoid asymmetric NUMA node latency."
+        )
 
     # Rule 2: Channel Interleaving
     total_active_chans = 0
@@ -321,7 +320,7 @@ def evaluate_memory_topology(mem_details: dict, cpu_summary: Optional[dict] = No
     # A single DIMM causing multiple conditions should not stack unreasonably —
     # caps prevent runaway degradation from many failing DIMMs.
     base_efficiency = (total_active_chans / max(1, total_expected_chans)) * 100.0
-    if cpu_count >= 2 and sock_caps.get(1, 0) != sock_caps.get(2, 0):
+    if cpu_count >= 2 and len(set(expected_caps)) > 1:
         base_efficiency -= 10.0
     if mixed_dpc_sockets:
         base_efficiency -= 10.0

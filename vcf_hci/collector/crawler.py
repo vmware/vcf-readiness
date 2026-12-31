@@ -19,6 +19,21 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 logger = logging.getLogger("vcf_assess")
 
+_INTERNAL_CAPTURE_KEYS = frozenset({"_expanded_func_objects", "resolved_name"})
+
+
+def strip_internal_redfish_keys(obj: Any) -> Any:
+    """Return a copy of *obj* with collector-injected scratch keys removed."""
+    if isinstance(obj, dict):
+        return {
+            k: strip_internal_redfish_keys(v)
+            for k, v in obj.items()
+            if not (isinstance(k, str) and (k in _INTERNAL_CAPTURE_KEYS or k.startswith("_")))
+        }
+    if isinstance(obj, list):
+        return [strip_internal_redfish_keys(item) for item in obj]
+    return obj
+
 # ── Safe link filter patterns ────────────────────────────────────────────────
 # Actions or state mutation endpoints must NEVER be queried with GET
 _ACTION_PATTERNS = (
@@ -483,12 +498,13 @@ class RedfishCrawler:
                 continue
 
             self.visited_uris.add(normalized)
-            self.crawl_results[normalized] = payload
-            self._record_actions(normalized, payload)
+            clean_payload = strip_internal_redfish_keys(payload)
+            self.crawl_results[normalized] = clean_payload
+            self._record_actions(normalized, clean_payload)
 
             # Add to manifest
-            odata_type = str(payload.get("@odata.type") or "")
-            body_bytes = len(json.dumps(payload, separators=(",", ":")))
+            odata_type = str(clean_payload.get("@odata.type") or "")
+            body_bytes = len(json.dumps(clean_payload, separators=(",", ":")))
             self.manifest_entries.append({
                 "uri": normalized,
                 "odata_type": odata_type,
@@ -596,10 +612,11 @@ class RedfishCrawler:
                 continue
 
             # Valid response
-            self.crawl_results[current_uri] = data
-            self._record_actions(current_uri, data)
-            odata_type = str(data.get("@odata.type") or "")
-            body_bytes = len(json.dumps(data, separators=(",", ":")))
+            clean_data = strip_internal_redfish_keys(data)
+            self.crawl_results[current_uri] = clean_data
+            self._record_actions(current_uri, clean_data)
+            odata_type = str(clean_data.get("@odata.type") or "")
+            body_bytes = len(json.dumps(clean_data, separators=(",", ":")))
 
             self.manifest_entries.append({
                 "uri": current_uri,

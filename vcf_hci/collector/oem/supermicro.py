@@ -15,6 +15,7 @@ Known Supermicro quirks (handled inline in base methods):
   • CPU string may be generic "Intel(R) Xeon(R) processor" on old firmware — advise BMC update.
   • Capacity NVMe drives often omit FirmwareVersion/Revision (BMC telemetry gap).
 """
+import html
 import re
 from typing import Any, Optional
 
@@ -274,7 +275,7 @@ class SupermicroCollector(GenericCollector):
                     if "DCMS" in name.upper() or "SFT-" in name.upper():
                         break
 
-        badge = f"<span class='badge success'>🟢 {license_name}</span>"
+        badge = f"<span class='badge success'>🟢 {html.escape(str(license_name))}</span>"
         note = (
             f"License key {license_name} active"
             + (f" (created {create_date})" if create_date else "")

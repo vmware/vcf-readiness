@@ -213,7 +213,7 @@ def probe_host_prequalification(
 
     with collector:
         # Fast query root endpoint
-        root_data = collector._get("", timeout=int(timeout), critical=False)
+        root_data = collector._get("/redfish/v1", timeout=int(timeout), critical=False)
         if not root_data:
             if collector.auth_failed:
                 res["auth_failed"] = True

@@ -193,6 +193,20 @@ def _build_excel_sheets(
         else:
             spdm_cell = "Not Configured / N/A"
 
+        min_pwd_len = "Not Exposed"
+        acct_ev = sec_ev.get("account_service") if isinstance(sec_ev, dict) else None
+        if isinstance(acct_ev, dict) and acct_ev.get("MinPasswordLength") is not None:
+            min_pwd_len = f"{acct_ev['MinPasswordLength']} chars"
+        else:
+            sec_cfg = data.get("bmc_security_config") or data.get("security_config") or {}
+            if isinstance(sec_cfg, dict):
+                for chk in sec_cfg.get("checks") or []:
+                    if isinstance(chk, dict) and chk.get("feature") == "Min Password Length":
+                        val = str(chk.get("value") or chk.get("status") or "").strip()
+                        if val:
+                            min_pwd_len = strip_html(val)
+                        break
+
         sec_rows.append([
             ip, host,
             str(bm.get("bmc_model") or "").strip(),
@@ -206,7 +220,7 @@ def _build_excel_sheets(
             (http_en, "yellow" if "Enabled" in http_en else "green"),
             (telnet_en, "red" if "Enabled" in telnet_en else "green"),
             (ipmi_en, "yellow" if "Enabled" in ipmi_en else "green"),
-            snmp_en, ssh_en, "Standard (≥8 chars)",
+            snmp_en, ssh_en, min_pwd_len,
             scv_cell, spdm_cell,
         ])
 

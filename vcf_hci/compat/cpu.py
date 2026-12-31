@@ -59,14 +59,36 @@ def evaluate_cpu(cpu_model: str, vendor: str = "", model: str = "") -> tuple:
         return "\U0001f7e2 Fully Supported", "AMD EPYC 7001 Naples Series (8 Channel DDR4)", 8, 2666, 128
 
 
+    # ── 2b. Legacy Intel & Consumer CPU Fallbacks (Check BEFORE bare 4-digit Xeon regexes) ──
+    # Legacy Intel (Haswell/Broadwell E5/E7 v3/v4) — 40 PCIe 3.0 lanes
+    if any(k in s for k in ["HASWELL", "BROADWELL", " V3 ", " V4 ", "E5-", "E7-"]):
+        return "\U0001f534 Unsupported for VCF 9.x", "Legacy Intel (Pre-Skylake 4 Channel DDR4)", 4, 2133, 40
+
+    # Consumer Intel CPUs (Core, Celeron, Pentium, Core Ultra)
+    if re.search(r"\bCORE\s+(ULTRA\s+)?(I[3579]\b|\d{3,4}[UMPHTK])", s) or \
+       re.search(r"\b(CORE\s+)?(I[3579][-\s]\d{4,5})", s) or \
+       any(k in s for k in ["CELERON", "PENTIUM", "CORE ULTRA"]) or \
+       re.search(r"\b(CORE\s+)?I[3579]\b", s):
+        return "\U0001f534 Not VCF-Eligible", "Consumer Intel CPU — VCF requires Xeon (Skylake-SP or newer)", 2, 3200, 20
+
+    # Consumer AMD CPUs (Ryzen, Athlon, APU)
+    if any(k in s for k in ["RYZEN", "ATHLON"]) or \
+       re.search(r"\bA[468]-\d{4}\b", s):
+        return "\U0001f534 Not VCF-Eligible", "Consumer AMD CPU — VCF requires EPYC", 2, 3200, 24
+
+    # AMD EPYC 4004/4005 AM5 entry server CPUs — do not let bare 4-digit Xeon regexes match them
+    if re.search(r"\bEPYC\s*4\d\d[45][A-Z]*\b", s) or any(k in s for k in ["4004", "4005"]):
+        return "\U0001f7e1 Unverified / Unknown CPU", "AMD EPYC 4004/4005 Entry Platform (Verify Broadcom Compatibility Guide)", 2, 5200, 28
+
+
     # ── 3. Intel Xeon 6 / Granite Rapids / Sierra Forest ────────────────────────
     # Xeon 6900 Series (LGA 7529 Granite Rapids-AP) — 96 PCIe 5.0 lanes
     if re.search(r"\b69\d\d[PE]\b", s) or re.search(r"\bXEON\s*6\s*69\d\d\b", s) or any(k in s for k in ["6900P", "6900E", "XEON 6900", "GRANITE RAPIDS-AP"]):
         return "\U0001f7e2 Fully Supported", "Intel Xeon 6 6900 Series (12 Channel DDR5 / MRDIMM)", 12, 6400, 96
 
-    # Xeon 6700 / 6500 Series (Granite Rapids-SP / Sierra Forest) — 80 PCIe 5.0 lanes
-    if re.search(r"\b6[57]\d\d[PE]\b", s) or re.search(r"\bXEON\s*6\s*6[57]\d\d\b", s) or any(k in s for k in ["6700P", "6700E", "6500P", "6500E", "XEON 6700", "XEON 6500", "GRANITE RAPIDS", "SIERRA FOREST"]):
-        return "\U0001f7e2 Fully Supported", "Intel Xeon 6 6700/6500 Series (8 Channel DDR5)", 8, 6400, 80
+    # Xeon 6700 / 6500 / 6300 Series (Granite Rapids-SP / Sierra Forest) — 80 PCIe 5.0 lanes
+    if re.search(r"\b6[357]\d\d[PE]\b", s) or re.search(r"\bXEON\s*6\s*6[357]\d\d\b", s) or any(k in s for k in ["6700P", "6700E", "6500P", "6500E", "6300P", "XEON 6700", "XEON 6500", "XEON 6300", "GRANITE RAPIDS", "SIERRA FOREST"]):
+        return "\U0001f7e2 Fully Supported", "Intel Xeon 6 6700/6500/6300 Series (8 Channel DDR5)", 8, 6400, 80
 
 
     # ── 4. Intel Xeon Scalable Generations ──────────────────────────────────────
@@ -91,24 +113,6 @@ def evaluate_cpu(cpu_model: str, vendor: str = "", model: str = "") -> tuple:
         if _is_oem_chassis_certified(vendor, model):
             return "\U0001f7e1 Supported (Override Required)", "Intel Skylake-SP 1st Gen (6 Channel DDR4)", 6, 2666, 48
         return "\U0001f7e1 Supported (Override Required - Verify with OEM)", "Intel Skylake-SP 1st Gen (6 Channel DDR4)", 6, 2666, 48
-
-
-    # ── 5. Legacy Intel & Consumer CPU Fallbacks ─────────────────────────────────
-    # Legacy Intel (Haswell/Broadwell E5/E7 v3/v4) — 40 PCIe 3.0 lanes
-    if any(k in s for k in ["HASWELL", "BROADWELL", " V3 ", " V4 ", "E5-", "E7-"]):
-        return "\U0001f534 Unsupported for VCF 9.x", "Legacy Intel (Pre-Skylake 4 Channel DDR4)", 4, 2133, 40
-
-    # Consumer Intel CPUs (Core, Celeron, Pentium, Core Ultra)
-    if re.search(r"\bCORE\s+(ULTRA\s+)?(I[3579]\b|\d{3,4}[UMPHTK])", s) or \
-       re.search(r"\b(CORE\s+)?(I[3579][-\s]\d{4,5})", s) or \
-       any(k in s for k in ["CELERON", "PENTIUM", "CORE ULTRA"]) or \
-       re.search(r"\b(CORE\s+)?I[3579]\b", s):
-        return "\U0001f534 Not VCF-Eligible", "Consumer Intel CPU — VCF requires Xeon (Skylake-SP or newer)", 2, 3200, 20
-
-    # Consumer AMD CPUs (Ryzen, Athlon, APU)
-    if any(k in s for k in ["RYZEN", "ATHLON"]) or \
-       re.search(r"\bA[468]-\d{4}\b", s):
-        return "\U0001f534 Not VCF-Eligible", "Consumer AMD CPU — VCF requires EPYC", 2, 3200, 24
 
     return "\U0001f7e1 Unverified / Unknown CPU", "Unknown CPU Architecture (Manual Verification Required)", 8, 3200, 64
 
@@ -315,7 +319,7 @@ def get_cpu_deep_profile(cpu_model: str, arch_label: str, max_pcie_lanes: int = 
             die_lbl = "P-core Tile"
             channels = 12
 
-            numa_config = f"{package_socket} · {die_config_name.split()[0]} {chiplets_count} P-core tile{'s' if chiplets_count > 1 else ''} + 2 I/O dies"
+        numa_config = f"{package_socket} · {die_config_name.split()[0]} {chiplets_count} P-core tile{'s' if chiplets_count > 1 else ''} + 2 I/O dies"
 
         if die_config_name.startswith("HCC"):
             tile_desc = "Single High Core Count (HCC) P-core compute tile (up to 48 cores) flanked by 2 I/O dies. All cores reside on a single compute die."

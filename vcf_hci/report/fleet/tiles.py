@@ -40,15 +40,18 @@ def build_fleet_tiles_html(all_results: list, report_prefix: str = "vsphere_vsan
         si = data.get("system") or {}
         ci = si.get("cpu_summary") or {}
         if ci.get("model"):
+            prev_verdict = str(ci.get("verdict") or "")
             v_fresh, arch_fresh, _, _, _ = VCF9CompatibilityEngine.evaluate_cpu(
                 ci.get("model", ""), si.get("vendor", ""), si.get("model", "")
             )
+            if "Socket Asymmetry Detected" in prev_verdict and "Socket Asymmetry Detected" not in v_fresh:
+                v_fresh = f"{v_fresh} (⚠️ Socket Asymmetry Detected)"
             ci["verdict"] = v_fresh
             if not ci.get("architecture") or ci.get("architecture") == "Unknown":
                 ci["architecture"] = arch_fresh
         for ctrl in data.get("storage_subsystem", []):
             for d in ctrl.get("drives", []):
-                if d.get("populated", True):
+                if d.get("populated", True) and not d.get("is_boot") and d.get("category") != "Boot Device":
                     eval_hcl = evaluate_drive_hcl_tier(d, json_hcl=json_hcl, csv_db=csv_db)
                     d["category"] = eval_hcl["category"]
                     d["status_badge"] = eval_hcl["status_badge"]
@@ -194,7 +197,7 @@ def build_fleet_tiles_html(all_results: list, report_prefix: str = "vsphere_vsan
     for data in all_results:
         drives = [d for ctrl in data.get("storage_subsystem", []) for d in ctrl.get("drives", [])]
         nvme_direct = sum(1 for d in drives if d.get("category") == "vSAN ESA/OSA NVMe")
-        sas_sata = sum(1 for d in drives if d.get("category") in ("vSAN OSA Only", "vSAN OSA SAS/SATA"))
+        sas_sata = sum(1 for d in drives if d.get("category") == "vSAN OSA SAS/SATA")
         osa_nvme_count = sum(1 for d in drives if d.get("category") == "vSAN OSA Only")
         vmd_on = (data.get("bios_checks") or {}).get("vmd_enabled_flag", False)
         trimode_nvme = sum(1 for d in drives if d.get("behind_trimode") or d.get("category") == "Unsupported NVMe Tri-Mode")
@@ -303,12 +306,12 @@ def build_fleet_tiles_html(all_results: list, report_prefix: str = "vsphere_vsan
         if faults:
             any_faults = True
             fault_row_count += 1
-            items_html = "&nbsp;&nbsp;|&nbsp;&nbsp;".join(faults)
+            items_html = "&nbsp;&nbsp;|&nbsp;&nbsp;".join(_h(f) for f in faults)
             _is_obf_prefix = report_prefix.startswith("reports/OBFUSCATED_") or report_prefix.startswith("OBFUSCATED_")
             _disp_hostname = _h(hostname) if (not page_salt or _is_obf_prefix) else _pii_span(page_salt, hostname, "host")
             _disp_ip       = _h(ip) if (not page_salt or _is_obf_prefix) else _pii_span(page_salt, ip, "ip")
             if not report_prefix:
-                link_html = f"<a href='#' class='btn-link tab-jump' data-tab='{idx + 2}' style='color:var(--primary,#2563eb);text-decoration:none;font-weight:600'>{_disp_hostname}</a>"
+                link_html = f"<a href='#' class='btn-link tab-jump' data-tab='{idx + 3}' style='color:var(--primary,#2563eb);text-decoration:none;font-weight:600'>{_disp_hostname}</a>"
             else:
                 link_html = f"<a href='{_h(report_file)}' data-href='{_h(report_file)}' style='color:var(--primary,#2563eb);text-decoration:none;font-weight:600'>{_disp_hostname}</a>"
             fault_rows_html += (
@@ -425,7 +428,7 @@ def build_fleet_tiles_html(all_results: list, report_prefix: str = "vsphere_vsan
         fp_rows += (
             f"<div style='display:flex;justify-content:space-between;padding:.3rem 0;"
             f"border-bottom:1px solid var(--border,#e2e8f0);font-size:.84rem'>"
-            f"<span><b>{cnt}\u00d7</b>&nbsp;{arch}</span>"
+            f"<span><b>{cnt}\u00d7</b>&nbsp;{_h(arch)}</span>"
             f"<span style='color:var(--text-muted)'>{cores}-core \u00d7 {sockets}-socket</span></div>"
         )
     if not fp_rows:
@@ -443,7 +446,7 @@ def build_fleet_tiles_html(all_results: list, report_prefix: str = "vsphere_vsan
             tok = short_gpu_model(m) or m
             short_counts[tok] = short_counts.get(tok, 0) + c
         short_top = sorted(short_counts.items(), key=lambda x: -x[1])[:3]
-        model_str = ", ".join(f"{c}\u00d7 {m}" for m, c in short_top)
+        model_str = ", ".join(f"{c}\u00d7 {_h(m)}" for m, c in short_top)
         return (
             f"<div style='padding:.3rem 0;border-bottom:1px solid var(--border,#e2e8f0);font-size:.84rem'>"
             f"<div style='display:flex;justify-content:space-between'>"

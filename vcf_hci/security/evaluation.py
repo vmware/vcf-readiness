@@ -203,7 +203,8 @@ def evaluate_c24_snmp(standard: Dict[str, Any]) -> Dict[str, Any]:
         )
 
     enabled = snmp_data.get("ProtocolEnabled")
-    auth_proto = str(snmp_data.get("AuthenticationProtocol") or "").upper()
+    auth_proto = str(snmp_data.get("AuthenticationProtocol") or "").strip().upper()
+    enc_proto = str(snmp_data.get("EncryptionProtocol") or "").strip().upper()
     ev = [
         evidence_item(
             transport="standard_redfish",
@@ -223,24 +224,62 @@ def evaluate_c24_snmp(standard: Dict[str, Any]) -> Dict[str, Any]:
             evidence=ev,
         )
 
-    # SNMP is enabled: check version/auth
-    if any(k in auth_proto for k in ("SHA", "SHA256", "SHA384", "SHA512", "MD5")):
+    # SNMP is enabled: check version/auth/privacy
+    if auth_proto in ("NONE", "COMMUNITY"):
         return control_finding(
             control_id="C24",
-            status="pass",
+            status="fail",
             expected="Disabled or SNMPv3 AuthPriv",
-            observed=f"SNMPv3 ({auth_proto})",
-            reason_code=ReasonCode.STANDARD_REDFISH_PASS,
+            observed=f"SNMPv1/v2c ({auth_proto})",
+            reason_code=ReasonCode.STANDARD_REDFISH_FAIL,
             evidence=ev,
         )
 
-    if not auth_proto or auth_proto in ("NONE", "COMMUNITY"):
-        # Enabled without version proof or with community mode
+    if not auth_proto:
+        # Enabled without version proof
         return control_finding(
             control_id="C24",
             status="unknown_ambiguous",
             expected="Disabled or SNMPv3 AuthPriv",
             observed="Enabled (version/auth not exposed)",
+            reason_code=ReasonCode.AMBIGUOUS_EVIDENCE,
+            evidence=ev,
+        )
+
+    if "MD5" in auth_proto:
+        return control_finding(
+            control_id="C24",
+            status="fail",
+            expected="Disabled or SNMPv3 AuthPriv",
+            observed=f"SNMPv3 weak auth ({auth_proto})",
+            reason_code=ReasonCode.STANDARD_REDFISH_FAIL,
+            evidence=ev,
+        )
+
+    if any(k in auth_proto for k in ("SHA", "SHA256", "SHA384", "SHA512")):
+        if enc_proto and enc_proto not in ("NONE", "NULL"):
+            return control_finding(
+                control_id="C24",
+                status="pass",
+                expected="Disabled or SNMPv3 AuthPriv",
+                observed=f"SNMPv3 AuthPriv ({auth_proto}/{enc_proto})",
+                reason_code=ReasonCode.STANDARD_REDFISH_PASS,
+                evidence=ev,
+            )
+        if enc_proto in ("NONE", "NULL"):
+            return control_finding(
+                control_id="C24",
+                status="fail",
+                expected="Disabled or SNMPv3 AuthPriv",
+                observed=f"SNMPv3 AuthNoPriv ({auth_proto}, no encryption)",
+                reason_code=ReasonCode.STANDARD_REDFISH_FAIL,
+                evidence=ev,
+            )
+        return control_finding(
+            control_id="C24",
+            status="unknown_ambiguous",
+            expected="Disabled or SNMPv3 AuthPriv",
+            observed=f"SNMPv3 ({auth_proto}, encryption not exposed)",
             reason_code=ReasonCode.AMBIGUOUS_EVIDENCE,
             evidence=ev,
         )

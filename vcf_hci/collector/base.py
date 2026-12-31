@@ -370,6 +370,10 @@ class BaseRedfishCollector(
         """
         return {}
 
+    def oem_port_frame_counters(self, port_json: dict) -> Dict[str, int]:
+        """Return available vendor-specific cumulative network frame counts."""
+        return {}
+
     def oem_pcie_link_status(self, dev_dict: dict) -> Optional[Dict[str, Any]]:
         """Extract vendor-specific PCIe link width and speed telemetry.
 
@@ -1420,6 +1424,8 @@ class BaseRedfishCollector(
                 res["pcie_inventory_partial"] = dict(_pcie_partial)
             res["memory_topology"] = {}
             if capture_raw or crawl_endpoints:
+                from vcf_hci.collector.crawler import strip_internal_redfish_keys
+
                 raw_capture = {}
                 with self._cache_lock:
                     cache_copy = dict(self._request_cache)
@@ -1427,7 +1433,7 @@ class BaseRedfishCollector(
                     path = url
                     if "://" in path:
                         path = "/" + path.split("://", 1)[1].split("/", 1)[-1]
-                    raw_capture[path] = payload
+                    raw_capture[path] = strip_internal_redfish_keys(payload)
                 res["raw_redfish_capture"] = raw_capture
 
             res["scan_duration_sec"] = round(time.time() - start_time, 1)

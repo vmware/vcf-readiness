@@ -135,7 +135,7 @@ class ExportApiMixin(_ApiMixinBase):
             vinv_kwargs = {}
             from vcf_hci.web.vinv_api import attached_snapshot
 
-            vinv_snapshot = attached_snapshot(self.server)
+            vinv_snapshot = attached_snapshot(self.server, session=self._current_session() or None)
             if vinv_snapshot is not None and results:
                 vinv_kwargs = {"vinv_snapshot": vinv_snapshot, "vinv_source_results": results}
             sheets = build_sheets_fn(export_results, failed_hosts=failed_hosts, obfuscated=is_obf, **vinv_kwargs)

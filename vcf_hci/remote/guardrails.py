@@ -183,6 +183,33 @@ if retain > 0:
         m_run = str(m_doc.get("run_id") or "")
         if not m_run or os.path.basename(rp) != "vcfr_remote_" + m_run:
             continue
+        lock_path = os.path.join(rp, ".vcfr_lock")
+        if os.path.isfile(lock_path):
+            try:
+                with open(lock_path, encoding="utf-8") as lf:
+                    lock_doc = json.load(lf)
+                lpid = int(lock_doc.get("pid"))
+            except Exception:
+                lpid = None
+            if lpid:
+                l_alive = False
+                try:
+                    os.kill(lpid, 0)
+                    l_alive = True
+                except OSError:
+                    l_alive = False
+                if l_alive:
+                    cp = "/proc/%d/cmdline" % lpid
+                    if os.path.exists(cp):
+                        try:
+                            with open(cp, "rb") as cf:
+                                cmd = cf.read().replace(b"\x00", b" ").decode("utf-8", "replace")
+                        except OSError:
+                            cmd = ""
+                        if "worker.pyz" not in cmd and "vcf" not in cmd and "python" not in cmd:
+                            l_alive = False
+                if l_alive:
+                    continue
         try:
             mtime = os.path.getmtime(rp)
             sandboxes.append((mtime, rp))
@@ -443,7 +470,7 @@ for name in names:
     if not isinstance(marker, dict) or marker.get("marker") != "vcf-readiness-ephemeral-sandbox":
         continue
     run_id = str(marker.get("run_id") or "")
-    if run_id not in os.path.basename(path):
+    if not run_id or os.path.basename(path) != "vcfr_remote_" + run_id:
         continue
     lock_path = os.path.join(path, ".vcfr_lock")
     if not os.path.isfile(lock_path):
