@@ -39,6 +39,7 @@ import json
 import logging
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -240,51 +241,57 @@ def _harden_file(path: str) -> bool:
     return result.returncode == 0
 
 
-def _harden_directory(directory: str) -> bool:
-    """Owner-only permissions for sensitive storage directories."""
+def _validate_private_target(path: str) -> None:
+    """Reject symlink, directory, non-regular, or multi-hardlink targets."""
+    if not os.path.lexists(path):
+        return
     try:
-        os.chmod(directory, 0o700)
-    except Exception:
-        pass
-    if sys.platform != "win32":
-        return True
-    icacls = _windows_system_exe("icacls.exe")
-    principal = _windows_current_principal()
-    if not icacls or not os.path.isabs(icacls) or not principal:
-        return False
-    remove_sids = [
-        sid for sid in ("*S-1-5-32-544", "*S-1-5-32-545", "*S-1-5-18", "*S-1-5-11", "*S-1-1-0")
-        if sid.lower() != principal.lower()
-    ]
-    cmd = ["icacls", directory, "/inheritance:r", "/grant:r", f"{principal}:(OI)(CI)F"]
-    if remove_sids:
-        cmd.extend(["/remove:g", *remove_sids])
-    run_kwargs: Dict[str, Any] = {
-        "capture_output": True,
-        "timeout": 5,
-        "creationflags": 0x08000000,
-    }
-    if os.path.isabs(icacls):
-        run_kwargs["executable"] = icacls
-    try:
-        result = subprocess.run(cmd, **run_kwargs)
-    except Exception:
-        return False
-    return result.returncode == 0
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise VaultError(f"cannot inspect private file target: {exc}") from None
+    mode = st.st_mode
+    if stat.S_ISLNK(mode):
+        raise VaultError("refusing to write private file through a symlink")
+    if stat.S_ISDIR(mode):
+        raise VaultError("refusing to overwrite a directory with a private file")
+    if not stat.S_ISREG(mode):
+        raise VaultError("refusing to write private file to a non-regular file")
+    if st.st_nlink > 1:
+        raise VaultError("refusing to overwrite a hard-linked private file")
 
 
 def _atomic_write_private(path: str, data: bytes) -> None:
-    directory = os.path.dirname(os.path.abspath(path)) or "."
-    os.makedirs(directory, mode=0o700, exist_ok=True)
-    if not _harden_directory(directory):
-        raise VaultError("could not restrict vault directory to the current user")
+    target = os.path.abspath(path)
+    directory = os.path.dirname(target) or "."
+    _validate_private_target(target)
+    if os.path.lexists(directory):
+        try:
+            dir_stat = os.lstat(directory)
+        except OSError as exc:
+            raise VaultError(f"cannot inspect private file directory: {exc}") from None
+        if stat.S_ISLNK(dir_stat.st_mode):
+            raise VaultError("refusing to write private file in a symlinked directory")
+        if not stat.S_ISDIR(dir_stat.st_mode):
+            raise VaultError("private file parent path is not a directory")
+    else:
+        os.makedirs(directory, mode=0o700, exist_ok=True)
     fd, tmp_path = tempfile.mkstemp(
-        prefix=".%s." % os.path.basename(path),
+        prefix=f".{os.path.basename(target)}.",
         suffix=".tmp",
         dir=directory,
     )
     owned = True
     try:
+        if sys.platform != "win32":
+            if hasattr(os, "fchmod"):
+                try:
+                    os.fchmod(fd, 0o600)
+                except (OSError, NotImplementedError):
+                    os.chmod(tmp_path, 0o600)
+            else:
+                os.chmod(tmp_path, 0o600)
         if not _harden_file(tmp_path):
             raise VaultError("could not restrict vault file to the current user")
         with os.fdopen(fd, "wb") as fh:
@@ -295,8 +302,9 @@ def _atomic_write_private(path: str, data: bytes) -> None:
                 os.fsync(fh.fileno())
             except Exception:
                 pass
-        os.replace(tmp_path, path)
-    except Exception:
+        _validate_private_target(target)
+        os.replace(tmp_path, target)
+    except BaseException:
         if owned:
             try:
                 os.close(fd)
@@ -307,7 +315,8 @@ def _atomic_write_private(path: str, data: bytes) -> None:
         except Exception:
             pass
         raise
-    if not _harden_file(path):
+    _validate_private_target(target)
+    if not _harden_file(target):
         raise VaultError("could not restrict vault file to the current user")
 
 

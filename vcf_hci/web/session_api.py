@@ -80,6 +80,13 @@ from vcf_hci.web.session_store import (
 logger = logging.getLogger("vcf_assess")
 
 _COLLECTOR_OK = True
+_ALLOWED_REPORT_SUBDIRS = frozenset({"reports", "data", "executive reports"})
+_OBFUSCATED_REPORT_FALLBACKS = {
+    "00_fleet_summary.html": "00_OBFUSCATED_fleet_summary.html",
+    "00_fleet_combined.html": "00_OBFUSCATED_fleet_combined.html",
+    "00_executive_summary.html": "00_OBFUSCATED_executive_summary.html",
+    "00_executive_summary.pdf": "00_OBFUSCATED_executive_summary.pdf",
+}
 
 
 def _get_resp_header(resp: Any, name: str) -> str:
@@ -1130,69 +1137,117 @@ class SessionApiMixin(_ApiMixinBase):
             is_disconnected = bool(_state.get("disconnected_jump_scan"))
             is_remote_pending = is_remote_running or is_disconnected
         outdir = os.path.expanduser(outdir) if outdir else get_default_output_dir()
-        outdir_real = os.path.realpath(os.path.abspath(outdir))
-        safe = re.sub(r"[^A-Za-z0-9 _.()@-]", "_", os.path.basename(filename))
-        if not safe.lower().endswith(".html"):
+        outdir_abs = os.path.abspath(outdir)
+        outdir_real = os.path.realpath(outdir_abs)
+
+        raw = str(filename or "").replace("\\", "/")
+        raw_segments = raw.split("/")
+        parts = [p for p in raw_segments if p]
+        if (
+            "\x00" in raw
+            or raw.startswith("/")
+            or any(p in (".", "..") for p in raw_segments)
+            or (parts and ":" in parts[0])
+        ):
+            self.send_error(403, "Forbidden: invalid report path")
+            return
+
+        if len(parts) == 1:
+            requested_subdir = ""
+            leaf = parts[0]
+        elif len(parts) == 2 and parts[0] in _ALLOWED_REPORT_SUBDIRS:
+            requested_subdir = parts[0]
+            leaf = parts[1]
+        else:
+            self.send_error(404, "Report not found")
+            return
+
+        safe = re.sub(r"[^A-Za-z0-9 _.()@-]", "_", leaf)
+        safe_lower = safe.lower()
+        is_html = safe_lower.endswith(".html")
+        is_pdf = safe_lower.endswith(".pdf")
+        if not (is_html or is_pdf):
             self.send_error(404, f"Report not found: {safe}")
             return
-        path = os.path.join(outdir, safe)
-        if not os.path.isfile(path):
-            alt_reports = os.path.join(outdir, "reports", safe)
-            alt_data = os.path.join(outdir, "data", safe)
-            if os.path.isfile(alt_reports):
-                path = alt_reports
-            elif os.path.isfile(alt_data):
-                path = alt_data
-            else:
-                # Fallback to OBFUSCATED copies if standard file requested is missing
-                obf_fallback = None
-                if safe == "00_fleet_summary.html":
-                    obf_fallback = "00_OBFUSCATED_fleet_summary.html"
-                elif safe == "00_fleet_combined.html":
-                    obf_fallback = "00_OBFUSCATED_fleet_combined.html"
-                elif safe.startswith("vsphere_vsan_report_"):
-                    for idx, rp in enumerate(rpaths, 1):
-                        if os.path.basename(rp) == safe:
-                            obf_fallback = f"OBFUSCATED_Host-{idx}.html"
-                            break
 
-                if obf_fallback:
-                    cand1 = os.path.join(outdir, obf_fallback)
-                    cand2 = os.path.join(outdir, "reports", obf_fallback)
-                    if os.path.isfile(cand1):
-                        path = cand1
-                    elif os.path.isfile(cand2):
-                        path = cand2
+        if requested_subdir:
+            search_dirs = [os.path.join(outdir, requested_subdir)]
+        else:
+            search_dirs = [
+                outdir,
+                os.path.join(outdir, "reports"),
+                os.path.join(outdir, "data"),
+                os.path.join(outdir, "executive reports"),
+            ]
 
-            # If still missing, attempt on-demand dynamic generation
-            if not os.path.isfile(path):
+        path = ""
+        for candidate_dir in search_dirs:
+            candidate = os.path.join(candidate_dir, safe)
+            if os.path.isfile(candidate):
+                path = candidate
+                break
+
+        if not path:
+            # Fallback to OBFUSCATED copies if standard file requested is missing
+            obf_fallback = _OBFUSCATED_REPORT_FALLBACKS.get(safe)
+            if obf_fallback is None and is_html and safe.startswith("vsphere_vsan_report_"):
+                for idx, rp in enumerate(rpaths, 1):
+                    if os.path.basename(rp) == safe:
+                        obf_fallback = f"OBFUSCATED_Host-{idx}.html"
+                        break
+            if obf_fallback:
+                for candidate_dir in search_dirs:
+                    candidate = os.path.join(candidate_dir, obf_fallback)
+                    if os.path.isfile(candidate):
+                        path = candidate
+                        break
+
+        # If still missing, attempt on-demand dynamic generation or remote sync pending page (HTML only)
+        if not path:
+            if is_html and not requested_subdir:
                 rendered_path = self._try_render_host_report_on_demand(safe, outdir)
                 if rendered_path and os.path.isfile(rendered_path):
                     path = rendered_path
                 elif is_remote_pending:
                     self._serve_remote_sync_pending_page(safe, is_disconnected=is_disconnected)
                     return
-                else:
-                    self.send_error(404, f"Report not found: {safe}")
-                    return
-        if os.path.islink(path) or not _within_directory(os.path.realpath(path), outdir_real):
+            if not path:
+                self.send_error(404, f"Report not found: {safe}")
+                return
+
+        parent_dir = os.path.dirname(path)
+        parent_is_subdir = os.path.normcase(os.path.abspath(parent_dir)) != os.path.normcase(outdir_abs)
+        if (
+            os.path.islink(path)
+            or (parent_is_subdir and os.path.islink(parent_dir))
+            or not _within_directory(os.path.realpath(path), outdir_real)
+        ):
             self.send_error(403, "Forbidden: report path outside output directory")
             return
         try:
             with open(path, "rb") as fh:
                 body = fh.read()
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            # Inline script stays: fleet and host reports ship their own controllers.
-            # connect-src none blocks this document's fetch. COOP drops window.opener
-            # so the script cannot borrow the dashboard document, whose CSP allows
-            # connect-src 'self'. no-referrer makes keychain Referer checks fail closed.
-            self.send_header("Content-Security-Policy",
-                             "default-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
-            self.send_header("Cross-Origin-Opener-Policy", "noopener-allow-popups")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            if is_pdf:
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("X-Frame-Options", "SAMEORIGIN")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+            else:
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                # Inline script stays: fleet and host reports ship their own controllers.
+                # connect-src none blocks this document's fetch. COOP drops window.opener
+                # so the script cannot borrow the dashboard document, whose CSP allows
+                # connect-src 'self'. no-referrer makes keychain Referer checks fail closed.
+                self.send_header("Content-Security-Policy",
+                                 "default-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+                self.send_header("Cross-Origin-Opener-Policy", "noopener-allow-popups")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
         except Exception:

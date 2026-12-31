@@ -8,7 +8,6 @@ Explicit removals and deleted groups remain authoritative when old scans reopen.
 import hashlib
 import json
 import os
-import tempfile
 import threading
 import unicodedata
 import uuid
@@ -118,37 +117,9 @@ class GroupRegistry:
             raise ValueError("Cannot read saved server groups: " + str(exc)) from exc
 
     def save(self) -> None:
-        from vcf_hci.vault.store import _harden_file
+        from vcf_hci.vault.store import _atomic_write_private
 
-        parent = os.path.dirname(os.path.abspath(self.path))
-        os.makedirs(parent, mode=0o700, exist_ok=True)
-        try:
-            os.chmod(parent, 0o700)
-        except Exception:
-            pass
-        fd, temporary = tempfile.mkstemp(prefix=".server-groups-", suffix=".json", dir=parent)
-        try:
-            try:
-                os.chmod(temporary, 0o600)
-            except Exception:
-                pass
-            try:
-                _harden_file(temporary)
-            except Exception:
-                pass
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                json.dump(self.data, stream, ensure_ascii=False, indent=2)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, self.path)
-            try:
-                os.chmod(self.path, 0o600)
-                _harden_file(self.path)
-            except Exception:
-                pass
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+        _atomic_write_private(self.path, json.dumps(self.data, ensure_ascii=False, indent=2).encode("utf-8"))
 
     def groups(self) -> List[dict]:
         return sorted(({"id": ident, "name": name} for ident, name in self.data["groups"].items()), key=lambda g: (g["name"].casefold(), g["id"]))
